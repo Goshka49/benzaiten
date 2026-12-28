@@ -795,7 +795,7 @@ fn matrix_text(matrix: &Matrix) -> String {
 }
 
 /// Value of `font-family`: the font, then one that has the same widths.
-fn families(name: &str) -> String {
+pub fn families(name: &str) -> String {
     let name: String = name
         .chars()
         .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
@@ -829,7 +829,7 @@ fn families(name: &str) -> String {
 
 /// Writes a text. What XML forbids is replaced with a space, to keep the places of
 /// the characters.
-fn escape(out: &mut String, text: &str) {
+pub fn escape(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),

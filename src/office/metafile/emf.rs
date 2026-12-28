@@ -201,7 +201,7 @@ fn record(p: &mut Player, kind: u32, content: &[u8]) -> Option<()> {
                 3 => p.draw(Path::polyline(&points, true), true, true),
                 4 => p.draw(Path::polyline(&points, false), false, true),
                 5 => {
-                    let curves = points.chunks_exact(3);
+                    let curves = points.as_chunks::<3>().0.iter();
                     let segments = curves.map(|c| Segment::Curve([c[0], c[1], c[2]])).collect();
                     p.draw_to(Path { segments });
                 }
@@ -699,7 +699,9 @@ fn run_of(
         advances = lengths;
     } else {
         let units = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| u16::from_le_bytes([b[0], b[1]]));
         if options & 0x10 != 0 {
             for index in units {

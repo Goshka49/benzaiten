@@ -125,7 +125,9 @@ impl<'a> Reader<'a> {
 /// UTF-16 text up to its first zero.
 pub fn utf16(data: &[u8]) -> String {
     let units = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
         .take_while(|&unit| unit != 0);
     char::decode_utf16(units)

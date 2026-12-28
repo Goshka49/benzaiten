@@ -120,6 +120,10 @@
   if title == false { none } else { title }
 }
 
+// Read once: a pattern takes more time than the text where it is searched.
+#let field-pattern = regex("\\$[\\p{L}\\d_-]+\\$")
+#let text-field-pattern = regex("\\$(title|created|version)\\$")
+
 // Gives the content of a `$name$` field. `known` holds those that the template
 // computes.
 #let field-reader(meta, known) = {
@@ -135,7 +139,7 @@
     if type(v) in (str, content) {
       // A text chosen in the template can hold these fields.
       if name in ("created", "version") { v } else {
-        show regex("\\$(title|created|version)\\$"): field => value(field.text.trim("$"))
+        show text-field-pattern: field => value(field.text.trim("$"))
         v
       }
     } else if type(v) == array { as-text(v) }
@@ -144,7 +148,7 @@
 }
 
 #let with-fields(value, page-body) = {
-  show regex("\\$[\\p{L}\\d_-]+\\$"): field => value(field.text.trim("$"))
+  show field-pattern: field => value(field.text.trim("$"))
   page-body
 }
 

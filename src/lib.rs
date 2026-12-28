@@ -20,6 +20,7 @@ pub mod meta;
 mod office;
 mod output;
 pub mod pages;
+pub mod pdf_image;
 mod refs;
 pub mod remote;
 mod settings;

@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "md2pdf"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "biblatex",
@@ -1713,9 +1713,11 @@ dependencies = [
  "clap_complete",
  "flate2",
  "hayagriva",
+ "hayro-svg",
  "icu_segmenter",
  "image",
  "imagesize 0.15.0",
+ "kurbo",
  "merman",
  "percent-encoding",
  "pulldown-cmark",
@@ -1724,6 +1726,7 @@ dependencies = [
  "tempfile",
  "ttf-parser",
  "typst",
+ "typst-assets",
  "typst-kit",
  "typst-layout",
  "typst-pdf",

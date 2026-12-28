@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use typst::model::NumberingPattern;
 
-use super::model::TextStyle;
+use super::model::{each_par, Run, Section, TextStyle};
 use super::write::{pt, quoted};
 use super::xml::clean;
 use crate::lists::{levels, BULLETS};
@@ -117,6 +117,61 @@ impl<K: Clone + Eq + Hash> Choice<K> {
     }
 }
 
+/// Writes the bullets and the numbers of the items in their paragraphs: a cover or
+/// a last page is not made of lists. `read` gives the levels of a list.
+pub fn label(sections: &mut [Section], mut read: impl FnMut(&str) -> Option<Vec<Level>>) {
+    let mut known: HashMap<String, Vec<Level>> = HashMap::new();
+    let mut counts: HashMap<(String, usize), [u64; MAX_LEVELS]> = HashMap::new();
+    for section in sections {
+        each_par(&mut section.blocks, &mut |par| {
+            let Some(item) = par.item.take() else { return };
+            if !(par.runs.iter()).any(|r| matches!(r, Run::Text(..) | Run::Field(..))) {
+                return;
+            }
+            if !known.contains_key(&item.list) {
+                let levels = read(&item.list).unwrap_or_default();
+                known.insert(item.list.clone(), levels);
+            }
+            let Some(level) = known.get(&item.list).and_then(|l| l.get(item.level)) else {
+                return;
+            };
+            let counts = counts.entry((item.list, item.start)).or_default();
+            counts[item.level] += 1;
+            counts[item.level + 1..].fill(0);
+            let text = match &level.mark {
+                Mark::Bullet(bullet) => bullet.clone(),
+                Mark::Number { pattern, full } => {
+                    let Ok(pattern) = NumberingPattern::from_str(pattern) else {
+                        return;
+                    };
+                    let first = if *full { 0 } else { item.level };
+                    // A level that no item used counts as one.
+                    let numbers: Vec<u64> = counts[first..=item.level]
+                        .iter()
+                        .map(|n| (*n).max(1))
+                        .collect();
+                    let Ok(text) = pattern.apply(None, &numbers) else {
+                        return;
+                    };
+                    text.to_string()
+                }
+            };
+            let mut look = par.mark.clone();
+            look.merge(&level.text);
+            // The bullets are usual characters now.
+            look.font = par.mark.font.clone();
+            if let Some(Run::Text(_, own)) = par.runs.first() {
+                look.size = own.size;
+            }
+            par.runs
+                .insert(0, Run::Text(format!("{text}\u{2002}"), look));
+            par.style
+                .left
+                .get_or_insert((level.left - level.hanging).clamp(0.0, MAX_INDENT));
+        });
+    }
+}
+
 /// Unicode text of a bullet. `font` tells what the characters of the fonts of
 /// symbols show: they have no meaning of their own.
 pub fn bullet(text: &str, font: Option<&str>) -> String {
@@ -130,7 +185,40 @@ pub fn bullet(text: &str, font: Option<&str>) -> String {
     text.trim().to_string()
 }
 
+/// Text whose characters are only drawings of a font of symbols, as Unicode, and
+/// how many of them are not known. `None` for a usual text.
+pub fn symbols(text: &str, font: Option<&str>) -> Option<(String, usize)> {
+    let font = font.unwrap_or("");
+    let is_private = |c: char| ('\u{f020}'..='\u{f0ff}').contains(&c);
+    let lower = font.to_lowercase();
+    let named = [
+        "symbol",
+        "wingdings",
+        "wingdings 2",
+        "wingdings 3",
+        "webdings",
+    ];
+    if !named.contains(&lower.as_str()) && !text.chars().any(is_private) {
+        return None;
+    }
+    let mut unknown = 0;
+    let one = |c: char| {
+        if c.is_whitespace() || c == '\u{f020}' {
+            return Some(' ');
+        }
+        let found = super::metafile::symbol(font, c).or_else(|| known(c, &lower));
+        unknown += usize::from(found.is_none());
+        found
+    };
+    let text = text.chars().filter_map(one).collect();
+    Some((text, unknown))
+}
+
 fn symbol(c: char, font: &str) -> char {
+    known(c, font).unwrap_or('•')
+}
+
+fn known(c: char, font: &str) -> Option<char> {
     let code = u32::from(c);
     let symbols = ["symbol", "wingdings", "webdings"];
     let named = symbols.iter().any(|name| font.contains(name));
@@ -139,10 +227,10 @@ fn symbol(c: char, font: &str) -> char {
         // LibreOffice writes real characters with its font OpenSymbol.
         0x21..=0xFF if named && font != "opensymbol" => code,
         // Another character of a private font.
-        0xE000..=0xF8FF => return '•',
+        0xE000..=0xF8FF => return None,
         // Word draws the hollow bullet of its lists with this letter.
-        0x6F if font.contains("courier") => return '◦',
-        _ => return c,
+        0x6F if font.contains("courier") => return Some('◦'),
+        _ => return Some(c),
     };
     let known: &[(u32, char)] = if font.contains("wingdings 2") {
         &[
@@ -166,6 +254,10 @@ fn symbol(c: char, font: &str) -> char {
         ]
     } else if font.contains("wingdings") {
         &[
+            (0x28, '☎'),
+            (0x29, '✆'),
+            (0x2A, '✉'),
+            (0x2B, '✉'),
             (0x46, '☞'),
             (0x6C, '●'),
             (0x6D, '○'),
@@ -222,7 +314,7 @@ fn symbol(c: char, font: &str) -> char {
         ]
     };
     let found = known.iter().find(|(from, _)| *from == code);
-    found.map_or('•', |(_, to)| *to)
+    found.map(|(_, to)| *to)
 }
 
 /// Typst pattern of a number, written in the model as `text` where `%1` to `%9`

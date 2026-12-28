@@ -423,6 +423,15 @@ const LATEX: &[&str] = &[
     "\\boxed{",
     "\\underbrace{x}",
     "\\xrightarrow[a]{b}",
+    "\\newcommand{\\a}{",
+    "\\def\\a#1{\\a",
+    "\\def\\a{#read(\"secret.txt\")}",
+    "\\renewcommand\\frac[2][x]{#1#2}",
+    "\\a",
+    "\\label{a}",
+    "\\label{\")#panic(\"}",
+    "\\ref{a}",
+    "\\eqref{\")#panic(\"}",
 ];
 
 #[test]

@@ -35,6 +35,7 @@ pub use chapters::{convert_chapters, Chapter};
 use code::*;
 pub(crate) use images::check_image;
 use images::*;
+use math::read_formulas;
 use mermaid::is_mermaid;
 use tables::*;
 
@@ -62,6 +63,8 @@ pub struct ConvertOptions {
     pub first_line: Option<usize>,
     /// Read `$...$` as formulas.
     pub math: bool,
+    /// Macros that the formulas can use, besides those of the document.
+    pub macros: crate::math::Macros,
     /// Look of the Mermaid diagrams.
     pub mermaid: crate::mermaid::Options,
     /// Images that can be downloaded.
@@ -84,6 +87,7 @@ impl Default for ConvertOptions {
             access: Access::default(),
             first_line: None,
             math: true,
+            macros: Default::default(),
             mermaid: Default::default(),
             remote: Default::default(),
             bibliography: Default::default(),
@@ -602,7 +606,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
 
     /// Records the probe of a block and returns its measurement, if known.
     fn measure(&mut self, probe: String) -> BlockLayout {
-        let layout = self.layouts.get(self.probes.len()).copied();
+        let layout = self.layouts.get(self.probes.len()).cloned();
         self.probes.push(take_marks(&probe).0);
         layout.unwrap_or_default()
     }
@@ -1103,8 +1107,12 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
                 self.end_call();
                 self.cite(&citation);
             }
-            Some(Event::Math { latex, display }) => {
-                self.math(&latex, display);
+            Some(Event::Math {
+                latex,
+                display,
+                formula,
+            }) => {
+                self.math(&latex, display, formula);
                 for label in before_math.iter().filter(|_| display) {
                     self.mark_target(label, "to");
                 }
@@ -1209,7 +1217,8 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         if missing {
             self.warn(format!(
                 "link to something without a number: {url} (an image or a table needs a \
-                 caption, a heading the `numbering` setting)"
+                 caption, a heading the `numbering` setting, a formula on its own line a \
+                 \\label or the `math.numbering` setting)"
             ));
         }
     }

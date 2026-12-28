@@ -1,6 +1,6 @@
 [package]
 name = "md2pdf"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Markdown to PDF converter with an embedded Typst engine"
 license = "MIT"
@@ -13,6 +13,11 @@ pulldown-cmark = "0.13"
 typst = "0.15"
 typst-layout = "0.15"
 typst-pdf = "0.15"
+# PDF files drawn again for the PDF standards, with the fonts that every reader
+# has: the same versions as Typst, and no other code.
+hayro-svg = { version = "0.7", default-features = false }
+kurbo = "0.13"
+typst-assets = "0.15"
 typst-kit = { version = "0.15", features = ["embedded-fonts", "scan-fonts"] }
 yaml-rust2 = { version = "0.13.2", default-features = false }
 imagesize = "0.15"

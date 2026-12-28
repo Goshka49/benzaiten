@@ -21,6 +21,9 @@ mod wmf;
 
 use std::io::Read;
 
+pub use charset::symbol;
+pub use svg::{escape, families};
+
 /// Largest file, once decompressed.
 const MAX_INPUT: usize = 64 << 20;
 

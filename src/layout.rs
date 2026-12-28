@@ -10,13 +10,13 @@
 
 use typst::foundations::{Label, Selector, Value};
 use typst::introspection::{Introspector, MetadataElem};
-use typst::syntax::{parse_code, SyntaxKind, SyntaxNode};
+use typst::syntax::{parse, parse_code, SyntaxKind, SyntaxNode};
 use typst::utils::PicoStr;
 use typst_layout::PagedDocument;
 
 /// What a probe tells: the room taken by a block, or whether a reference or a
 /// list shows something.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BlockLayout {
     /// Too wide for a portrait page.
     pub wide: bool,
@@ -26,6 +26,9 @@ pub struct BlockLayout {
     pub tall_landscape: bool,
     /// Reference to an element without a number, or empty list.
     pub missing: bool,
+    /// Widths of a table, as a Typst array: the one of its longest lines and, if
+    /// a page is too narrow for it, what `md2pdf-limits` gives.
+    pub sizes: Option<String>,
 }
 
 const LABEL: &str = "md2pdf-layout";
@@ -52,15 +55,48 @@ const HELPERS: &str = r#"
   let (w, h) = (page.width - sides, page.height - ends)
   let (lw, lh) = (page.height - sides, page.width - ends)
   let height(content, w) = measure(content, width: w).height
-  // A code block is too wide if its lines wrap.
+  // A code block is too wide if its lines wrap: only the longest one counts,
+  // unless the code of the user changes the look of some lines.
   let code-probe(content) = {
+    if md2pdf-plain {
+      let longest(a, b) = if b.len() > a.len() { b } else { a }
+      content = raw(block: true, content.text.split("\n").fold("", longest))
+    }
     let wrapped = height(content, w)
     (wrapped > height(content, 100 * w) + 0.1pt, false, false)
   }
-  // A table is too wide if its longest words do not fit.
-  let table-probe(words, content) = {
-    let tall(w, h) = height(content, w) > h / 2
-    (md2pdf-min-widths(words).sum() > w, tall(w, h), tall(lw, lh))
+  // A table is too wide if its longest words do not fit. Each measurement takes
+  // the time of a layout: with only text, a table that has enough room for its
+  // longest lines has the same height on any page.
+  //
+  // The widths of a table are kept if its place cannot change them: the code of
+  // the user can write a figure in another size.
+  let table-probe(words, content, page: "any", simple: false, merged: false, captioned: false) = {
+    let natural = measure(content)
+    let simple = simple and md2pdf-plain and not merged
+    let tall(w, h) = if simple and natural.width <= w {
+      natural.height > h / 2
+    } else {
+      height(content, w) > h / 2
+    }
+    let known = md2pdf-alone and not merged and (md2pdf-plain or not captioned)
+    let limits = if known and natural.width > calc.min(w, lw) {
+      md2pdf-limits(words, content)
+    } else { () }
+    // The words need about the room of their lines, or less.
+    let wide = if simple and natural.width + words.len() * 0.25em.to-absolute() <= w { false } else {
+      let min = if limits != () { limits.first() } else { md2pdf-min-widths(words) }
+      min.sum() > w
+    }
+    let landscape = page in ("landscape", "any") or (page == "auto" and wide)
+    let portrait = page == "any" or not landscape
+    (
+      wide,
+      portrait and tall(w, h),
+      landscape and tall(lw, lh),
+      false,
+      if known { (natural.width, ..limits) },
+    )
   }
   // A reference finds no number, or a list nothing.
   let missing-probe(is-missing) = (false, false, false, is-missing)
@@ -68,12 +104,49 @@ const HELPERS: &str = r#"
 }
 "#;
 
-/// Markup appended to the document to measure its blocks.
-pub fn probe_markup<'p>(probes: impl Iterator<Item = &'p str>) -> String {
+/// Splits the probes in groups to compile one after the other. The template is
+/// laid out again for each of them.
+pub fn groups<T>(probes: &[T], size: impl Fn(&T) -> usize) -> Vec<&[T]> {
+    /// Bytes of Typst source.
+    const MAX: usize = 32 * 1024;
+    let mut groups = Vec::new();
+    let (mut start, mut total) = (0, 0);
+    for (i, probe) in probes.iter().enumerate() {
+        let size = size(probe);
+        if i > start && total + size > MAX {
+            groups.push(&probes[start..i]);
+            (start, total) = (i, 0);
+        }
+        total += size;
+    }
+    groups.push(&probes[start..]);
+    groups
+}
+
+/// Markup that measures blocks, appended to the document or `alone`. `plain`
+/// tells that only the program decides of their look: what cannot change the
+/// result is then not measured.
+pub fn probe_markup<'p>(probes: impl Iterator<Item = &'p str>, plain: bool, alone: bool) -> String {
+    // Typst lays out several pages at the same time, but not the blocks of one. It
+    // only reads the content of a block, where a table is in the document too, with
+    // its page.
+    let (page, start, end) = if alone {
+        (
+            "#set page(header: none, footer: none, background: none, foreground: none)\n",
+            "#block(",
+            ")\n\n#pagebreak()",
+        )
+    } else {
+        ("", "#(", ")")
+    };
     let calls = probes.map(|probe| {
-        format!("#md2pdf-probe((table-probe, code-probe, missing-probe, w, lw) => {probe})\n\n")
+        let run = format!("(table-probe, code-probe, missing-probe, w, lw) => {probe}");
+        format!("{start}md2pdf-probe({run}){end}\n\n")
     });
-    format!("\n\n{HELPERS}\n{}", calls.collect::<String>())
+    format!(
+        "\n\n#let md2pdf-plain = {plain}\n#let md2pdf-alone = {alone}\n{page}{HELPERS}\n{}",
+        calls.collect::<String>()
+    )
 }
 
 /// Whether a probe gives the same measurement without the rest of the document.
@@ -123,13 +196,15 @@ pub fn is_alone(probe: &str) -> bool {
                     callee = access.children().next();
                 }
                 let name = callee.map_or("", |callee| callee.leaf_text());
-                // A formula on its own line can have a number.
+                // A formula on its own line can have a number, and any one can refer
+                // to others.
                 let named = node.children().flat_map(|args| args.children());
                 let numbered = name == "md2pdf-math"
                     && named.filter(|arg| arg.kind() == Named).any(|arg| {
-                        arg.children()
-                            .last()
-                            .is_some_and(|v| v.leaf_text() == "true")
+                        let is = |child: Option<&SyntaxNode>, text| {
+                            child.is_some_and(|child| child.leaf_text() == text)
+                        };
+                        is(arg.children().last(), "true") || is(arg.children().next(), "refs")
                     });
                 // `(a * b).to-absolute()`
                 let value = callee.is_some_and(|callee| callee.kind() == Parenthesized);
@@ -142,6 +217,82 @@ pub fn is_alone(probe: &str) -> bool {
         own && node.children().all(known)
     }
     known(&parse_code(probe))
+}
+
+/// Whether Typst code of the user, a style or a template, can give a block another
+/// look depending on what the rest of the document holds: it looks for something
+/// there, counts, or adds elements that have a number. In doubt, it does.
+pub fn reads_document(code: &str) -> bool {
+    /// What looks for something, whatever the way it is written.
+    const SEARCH: &[&str] = &[
+        "counter",
+        "eval",
+        "figure-list",
+        "figure-lists",
+        "has-figures",
+        "here",
+        "locate",
+        "location",
+        "plugin",
+        "position",
+        "query",
+        "state",
+        "std",
+    ];
+    /// Elements with a number, or that show another one.
+    const NUMBERED: &[&str] = &[
+        "bibliography",
+        "cite",
+        "equation",
+        "figure",
+        "footnote",
+        "heading",
+        "math",
+        "outline",
+        "ref",
+    ];
+    /// Files whose functions are known.
+    const FILES: &[&str] = &[
+        "\"/@templates/report/common.typ\"",
+        "\"/@templates/report/template.typ\"",
+    ];
+    fn reads(node: &SyntaxNode, parent: SyntaxKind) -> bool {
+        use SyntaxKind::*;
+        let mut children = node.children().filter(|child| !child.kind().is_trivia());
+        match node.kind() {
+            Ident | MathIdent => {
+                let name = node.leaf_text().as_str();
+                // The rules only name them.
+                let rule = matches!(parent, SetRule | ShowRule);
+                SEARCH.contains(&name) || (!rule && NUMBERED.contains(&name))
+            }
+            // `heading.where(level: 1)`, `figure.caption` in a rule.
+            FieldAccess => {
+                let names: Vec<&str> = children.clone().map(|n| n.leaf_text().as_str()).collect();
+                match names[..] {
+                    [name, ".", "where"] if NUMBERED.contains(&name) => false,
+                    [name, ".", _] if parent == ShowRule && NUMBERED.contains(&name) => false,
+                    _ => children.any(|child| reads(child, FieldAccess)),
+                }
+            }
+            // The header and the footer are not around a block.
+            SetRule
+                if children
+                    .clone()
+                    .any(|n| n.kind() == Ident && n.leaf_text() == "page") =>
+            {
+                false
+            }
+            ModuleImport | ModuleInclude => {
+                let mut files = children.clone().filter(|n| n.kind() == Str);
+                !files.any(|file| FILES.contains(&file.leaf_text().as_str()))
+                    || children.any(|child| reads(child, node.kind()))
+            }
+            Ref | Heading | Equation | Error => true,
+            kind => children.any(|child| reads(child, kind)),
+        }
+    }
+    reads(&parse(code), SyntaxKind::Markup)
 }
 
 /// Reads the measurements of a document compiled with its probes.
@@ -160,6 +311,7 @@ pub fn read(doc: &PagedDocument) -> Vec<BlockLayout> {
                     tall: flag(b.as_slice().get(1)),
                     tall_landscape: flag(b.as_slice().get(2)),
                     missing: flag(b.as_slice().get(3)),
+                    sizes: b.as_slice().get(4).and_then(lengths),
                 },
                 _ => BlockLayout::default(),
             },
@@ -167,9 +319,79 @@ pub fn read(doc: &PagedDocument) -> Vec<BlockLayout> {
         .collect()
 }
 
+/// Lengths and arrays of lengths, as Typst code.
+fn lengths(value: &Value) -> Option<String> {
+    match value {
+        Value::Length(length) if length.abs.to_pt().is_finite() => {
+            Some(format!("{}pt", length.abs.to_pt()))
+        }
+        Value::Array(values) => {
+            let values: Option<Vec<String>> = values.iter().map(lengths).collect();
+            Some(format!("({},)", values?.join(", ")))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_keep_all_the_probes_in_their_order() {
+        let sizes = [1, 40_000, 20_000, 20_000, 5, 5];
+        let found = groups(&sizes, |size| *size);
+        assert_eq!(found.concat(), sizes);
+        assert_eq!(found.len(), 4);
+        // Larger than a group, alone.
+        assert_eq!(found[1], [40_000]);
+    }
+
+    #[test]
+    fn lengths_are_typst_code() {
+        use typst::foundations::{Array, IntoValue};
+        use typst::layout::Abs;
+        let row: Array = [10.5, 0.1]
+            .map(|n| Abs::pt(n).into_value())
+            .into_iter()
+            .collect();
+        let all: Array = [Abs::pt(3.0).into_value(), row.into_value()]
+            .into_iter()
+            .collect();
+        let all = lengths(&all.into_value());
+        assert_eq!(all.as_deref(), Some("(3pt, (10.5pt, 0.1pt,),)"));
+        assert_eq!(lengths(&Abs::pt(f64::INFINITY).into_value()), None);
+        assert_eq!(lengths(&Value::None), None);
+    }
+
+    #[test]
+    fn code_that_only_changes_the_look_does_not_read_the_document() {
+        for code in [
+            crate::DEFAULT_STYLE,
+            "#set page(footer: context counter(page).display())",
+            "#show figure: set block(above: 1em)\n#show figure.caption: strong",
+            "#import \"/@templates/report/template.typ\": report\n\
+             #let template(meta, body) = report(meta, body, color: rgb(\"#1f5fa8\"))",
+        ] {
+            assert!(!reads_document(code), "{code}");
+        }
+        for code in [
+            "#show table: it => context counter(table).display()",
+            "#show table: it => { let c = std.at(\"counter\"); it }",
+            "#show table: it => figure(it, caption: [a])",
+            "#show table: it => [#it @a]",
+            "#show raw: it => context here().page()",
+            "#show strong: it => footnote(it)",
+            "#let f = figure\n#show table: f",
+            "#show table: it => math.equation(block: true, it)",
+            "#import \"other.typ\": *",
+            "#include \"/@templates/report/template.typ\" + a",
+            "#import \"/@templates/report/common.typ\": figure-list",
+            "#let (",
+        ] {
+            assert!(reads_document(code), "{code}");
+        }
+    }
 
     #[test]
     fn a_block_without_a_reference_is_measured_alone() {
@@ -191,6 +413,7 @@ mod tests {
             "#[#metadata(none)<a>]",
             "#figure([], caption: [a])",
             "#md2pdf-math(block: true, \"x\", \"x\");",
+            "#md2pdf-math(block: false, refs: (\"a\", ), links: false, \"x\", \"x\");",
             "#list([a #cite(<b>)])",
             "#context 1",
             "#heading[a]",

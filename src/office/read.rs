@@ -1,7 +1,8 @@
 //! What the Word and LibreOffice readers do in the same way.
 
+use super::images::CHARTS;
 use super::model::{
-    Align, Block, Image, Par, ParStyle, Placed, Point, Run, Segment, Shape, Stroke, Table,
+    height, Align, Block, Image, Par, ParStyle, Placed, Point, Run, Segment, Shape, Stroke, Table,
     TableStyle,
 };
 use super::xml::clean;
@@ -11,6 +12,8 @@ use super::xml::clean;
 pub struct Inline {
     pub blocks: Vec<Block>,
     pub par: Par,
+    /// Height of the shapes placed like characters.
+    pub shapes: f64,
 }
 
 impl Inline {
@@ -25,13 +28,108 @@ impl Inline {
         self.blocks.push(kind);
     }
 
-    /// Adds a shape placed like a character of the text.
-    pub fn push_shape(&mut self, shape: Placed) {
-        self.par.runs.push(match shape.shape {
-            Shape::Image(image) if shape.fill.is_none() => Run::Image(image),
-            _ => Run::Placed(shape),
+    /// The paragraph, once read. Shapes alone take the place of its line.
+    pub fn end(mut self) -> Vec<Block> {
+        let is_shape = |run: &Run| matches!(run, Run::Placed(_) | Run::Note(_));
+        if self.shapes > 0.0 && self.par.runs.iter().all(is_shape) {
+            let line = height(&[Block::Par(Par {
+                mark: self.par.mark.clone(),
+                ..Default::default()
+            })]);
+            let above = self.par.style.above.get_or_insert(0.0);
+            *above -= line.min(self.shapes);
+            self.par.style.line = None;
+        }
+        self.blocks.push(Block::Par(self.par));
+        self.blocks
+    }
+
+    /// Tells the user about something of the model that is not here as it was.
+    pub fn note(&mut self, note: String) {
+        self.par.runs.push(Run::Note(note));
+    }
+
+    /// Moves to the paragraph the notes that hold the place of a shape.
+    pub fn keep_notes(&mut self, shapes: &mut Vec<Placed>) {
+        shapes.retain_mut(|shape| {
+            if !has_only_notes(shape) {
+                return true;
+            }
+            for block in shape.text.drain(..) {
+                if let Block::Par(par) = block {
+                    self.par.runs.extend(par.runs);
+                }
+            }
+            false
         });
     }
+
+    /// Adds the shapes of a drawing placed like a character of the text. `free` is
+    /// the width in which it is aligned.
+    pub fn push_shapes(
+        &mut self,
+        shapes: Vec<Placed>,
+        (width, height): (f64, f64),
+        free: Option<f64>,
+    ) {
+        if shapes.is_empty() {
+            return;
+        }
+        if let [Placed {
+            shape: Shape::Image(image),
+            fill: None,
+            text,
+            ..
+        }] = &shapes[..]
+        {
+            if text.is_empty() {
+                self.par.runs.push(Run::Image(image.clone()));
+                return;
+            }
+        }
+        // The text goes below the shapes, which take the place of a line.
+        let style = &mut self.par.style;
+        let start = style.left.unwrap_or(0.0);
+        let free = free.map_or(0.0, |free| (free - start - width).max(0.0));
+        let start = start
+            + match style.align {
+                Some(Align::Center) => free / 2.0,
+                Some(Align::Right) => free,
+                _ => 0.0,
+            };
+        let above = style.above.unwrap_or(0.0);
+        style.above = Some(above + height);
+        self.shapes += height;
+        for mut shape in shapes {
+            shape.x += start;
+            shape.y += above;
+            self.par.runs.push(Run::Placed(shape));
+        }
+    }
+}
+
+/// Place of something that cannot be drawn, with a note for the user.
+pub fn left_out(note: &str, (x, y, width, height): (f64, f64, f64, f64)) -> Placed {
+    let mut placed = Placed::new(Shape::Rect, x, y, width, height);
+    placed.text = vec![Block::Par(Par {
+        runs: vec![Run::Note(note.to_string())],
+        ..Default::default()
+    })];
+    placed
+}
+
+/// Whether a shape only holds the place of something that is left out.
+pub fn has_only_notes(placed: &Placed) -> bool {
+    let is_note = |b: &Block| match b {
+        Block::Par(par) => {
+            !par.runs.is_empty() && par.runs.iter().all(|r| matches!(r, Run::Note(_)))
+        }
+        _ => false,
+    };
+    placed.fill.is_none()
+        && placed.stroke.is_none()
+        && !placed.text.is_empty()
+        && placed.text.iter().all(is_note)
 }
 
 /// A style, then those that it is based on, nearest first.
@@ -105,14 +203,15 @@ pub fn description(text: Option<&str>) -> Option<String> {
 }
 
 /// Gives the description of a drawing to its first image, unless one of them
-/// has its own.
+/// has its own. The title of a chart only stands for a description.
 pub fn describe(shapes: &mut [Placed], alt: Option<String>) {
     let images = shapes.iter_mut().filter_map(|s| match &mut s.shape {
         Shape::Image(image) => Some(image),
         _ => None,
     });
     let images: Vec<&mut Image> = images.collect();
-    if images.iter().all(|image| image.alt.is_none()) {
+    let has_own = |image: &&mut Image| image.alt.is_some() && !image.file.starts_with(CHARTS);
+    if alt.is_some() && !images.iter().any(has_own) {
         if let Some(first) = images.into_iter().next() {
             first.alt = alt;
         }

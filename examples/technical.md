@@ -2,7 +2,7 @@
 author: Camille Example
 numbering: "1.1"
 toc: true
-math: { numbering: "(1)" }
+math: { numbering: "(1)", macros: { E: '\mathbb{E}' } }
 figures: { list: true, tables-list: true }
 ---
 
@@ -12,10 +12,21 @@ figures: { list: true, tables-list: true }
 
 The formula $E = mc^2$ stands in the text, and a price such as $5 or $10 stays a price.
 
+$$
+\newcommand{\normal}[2]{\mathcal{N}\left(#1, #2\right)}
+$$
+
 <a id="gauss"></a>
 
 $$
 \int_{-\infty}^{+\infty} e^{-x^2}\,dx = \sqrt{\pi}
+$$
+
+A document can define its own commands, such as `\normal` for $X \sim \normal{0}{\sigma^2}$,
+and refer to a formula by its label: $\eqref{eq:variance}$ is the variance.
+
+$$
+\operatorname{Var}(X) = \E[X^2] - \E[X]^2 \label{eq:variance}
 $$
 
 ## Diagrams

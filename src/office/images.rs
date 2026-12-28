@@ -17,6 +17,9 @@ use super::package::{
 };
 use super::xml::clean;
 
+/// Start of the paths of the charts, which are never the logo.
+pub(super) const CHARTS: &str = "images/chart-";
+
 /// Images copied to the template folder.
 #[derive(Default)]
 pub struct Images {
@@ -29,6 +32,7 @@ pub struct Images {
     read: u64,
     /// EMF and WMF images converted so far, bytes written for them and time taken.
     drawings: usize,
+    charts: usize,
     drawn: usize,
     spent: Duration,
 }
@@ -84,6 +88,50 @@ impl Images {
         };
         self.names.insert(path.to_string(), name.clone());
         name
+    }
+
+    /// Copies the image that LibreOffice keeps for an embedded object, whose name
+    /// tells no format. `None` when it cannot be read.
+    pub(super) fn add_replacement(&mut self, package: &mut Package, path: &str) -> Option<String> {
+        if path.len() > MAX_NAME {
+            return None;
+        }
+        if let Some(name) = self.names.get(path) {
+            return name.clone();
+        }
+        let data = package.bytes(path)?;
+        let name = if data.starts_with(b"VCLMTF") {
+            // The own format of LibreOffice.
+            None
+        } else if let Some(ext) = extension(&data, &mut self.read) {
+            let name = format!("images/image-{}.{ext}", self.files.len() + 1);
+            self.files.push((name.clone(), data));
+            Some(name)
+        } else {
+            let notes = self.warnings.len();
+            let svg = self.convert(package, path, "emf");
+            self.warnings.truncate(notes);
+            svg.map(|svg| {
+                let name = format!("images/image-{}.svg", self.files.len() + 1);
+                self.files.push((name.clone(), svg));
+                name
+            })
+        };
+        self.names.insert(path.to_string(), name.clone());
+        name
+    }
+
+    /// Keeps a chart drawn as SVG, and returns its path in the template folder.
+    /// `None` when there are too many of them.
+    pub(super) fn add_chart(&mut self, svg: Vec<u8>) -> Option<String> {
+        self.charts += 1;
+        self.drawn += svg.len();
+        if self.charts > MAX_DRAWINGS || self.drawn > MAX_DRAWN {
+            return None;
+        }
+        let name = format!("{CHARTS}{}.svg", self.charts);
+        self.files.push((name.clone(), svg));
+        Some(name)
     }
 
     /// SVG of an EMF or WMF image.

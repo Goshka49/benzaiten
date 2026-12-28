@@ -10,6 +10,7 @@ impl<'e> TypstWriter<'_, 'e> {
         let mut depth = 0;
         let outer = self.anchors.replace(String::new());
         self.tables += 1;
+        let mut simple = true;
         loop {
             match it.next() {
                 Some(Event::Start(Tag::Row { header })) => {
@@ -22,6 +23,7 @@ impl<'e> TypstWriter<'_, 'e> {
                 }
                 Some(Event::Start(Tag::Cell(cell))) => {
                     let words = cell_words(it.content());
+                    simple &= is_text(it.content());
                     let markup = self.apart(|w| w.blocks(it));
                     if let Some(row) = rows.last_mut() {
                         row.cells.push(Cell {
@@ -74,11 +76,30 @@ impl<'e> TypstWriter<'_, 'e> {
             (table, BlockLayout::default())
         } else {
             let words = grid.words();
-            let layout = self.measure(format!("table-probe({words}, {table})"));
+            // The only page that it can be on. A nested block follows the page of
+            // the blocks around it.
+            let page = match self.zone {
+                Some((Zone::Landscape, _)) => "landscape",
+                Some(_) => "portrait",
+                None if self.nested > 0 => "any",
+                None if self.opts.auto_landscape => "auto",
+                None => "portrait",
+            };
+            let layout = self.measure(format!(
+                "table-probe({words}, {table}, page: \"{page}\", simple: {simple}, merged: {}, \
+                 captioned: {})",
+                grid.merged,
+                caption.is_some()
+            ));
+            // The text around a nested table can have another look.
+            let sizes = match &layout.sizes {
+                Some(sizes) if self.nested == 0 => format!(", sizes: {sizes}"),
+                _ => String::new(),
+            };
             if grid.merged {
                 (table, layout)
             } else {
-                (format!("md2pdf-table({words}, {table})"), layout)
+                (format!("md2pdf-table({words}, {table}{sizes})"), layout)
             }
         };
         self.orient(layout.wide);
@@ -332,6 +353,21 @@ pub(super) struct Word {
     /// Typst markup, with the style of the text: bold and code are wider.
     pub(super) markup: String,
     pub(super) chars: usize,
+}
+
+/// Whether a cell only holds lines of text: without enough room, they wrap, and
+/// nothing else in them depends on the room.
+fn is_text(items: &[Item]) -> bool {
+    items.iter().all(|(event, _)| match event {
+        Event::Start(tag) => {
+            matches!(
+                tag,
+                Tag::Paragraph | Tag::Strong | Tag::Emphasis | Tag::Link(_)
+            )
+        }
+        Event::End | Event::Text(_) | Event::Code(_) | Event::SoftBreak | Event::HardBreak => true,
+        _ => false,
+    })
 }
 
 /// Words of a cell, cut where Typst can break a line.

@@ -9,6 +9,7 @@
 
 use crate::convert::Citation;
 use crate::directives::{self, Directive};
+use crate::math::Formula;
 use pulldown_cmark::{
     Alignment, BlockQuoteKind, CodeBlockKind, CowStr, Event as Md, LinkType, Options, Parser,
     Tag as MdTag, TagEnd, TextMergeWithOffset,
@@ -16,6 +17,7 @@ use pulldown_cmark::{
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 
 /// Event and its line, counted from 1 in the Markdown.
 pub type Item<'e> = (Event<'e>, usize);
@@ -31,6 +33,9 @@ pub enum Event<'e> {
     Math {
         latex: CowStr<'e>,
         display: bool,
+        /// What the converter reads in it, or why it cannot. It knows the macros of
+        /// the document.
+        formula: Result<Rc<Formula>, String>,
     },
     SoftBreak,
     HardBreak,
@@ -1424,10 +1429,12 @@ impl<'e> Builder<'e> {
             Md::InlineMath(latex) => self.leaf(Event::Math {
                 latex,
                 display: false,
+                formula: Err(String::new()),
             }),
             Md::DisplayMath(latex) => self.leaf(Event::Math {
                 latex,
                 display: true,
+                formula: Err(String::new()),
             }),
             Md::Html(_) | Md::InlineHtml(_) => {}
         }

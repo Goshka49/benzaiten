@@ -405,6 +405,10 @@ fn a_formula_runs_no_code() {
         r##"\tag{"#panic()} x"##,
         r"\begin{array}{#panic()} x \end{array}",
         r"\newcommand{\a}{\a\a}\a",
+        r##"\newcommand{\a}{#panic()}\a"##,
+        r##"\newcommand{\a}{"); #panic("}\text{\a}"##,
+        r##"\label{"); #panic("} \ref{"); #panic("} \eqref{"); #panic("}"##,
+        r##"\label{a>]#panic()} \ref{a>]#panic()}"##,
         r"*/ #panic() /*",
         r"\input{doc.md}",
         r"\includegraphics{doc.md}",
@@ -413,4 +417,128 @@ fn a_formula_runs_no_code() {
         // Compiles: nothing of it is code.
         render(&format!("a ${latex}$ b\n\n$${latex}$$"));
     }
+}
+
+/// A definition counts for what follows it, wherever it is.
+#[test]
+fn macros_serve_the_whole_document() {
+    let out = render(
+        "$$\n\\newcommand{\\foo}[1]{\\mathbf{#1}}\n\\DeclareMathOperator{\\rank}{rank}\n$$\n\n\
+         # The $\\foo{h}$ law\n\n\
+         | $\\foo{c}$ | b |\n|---|---|\n| $\\rank A$ | $x$ |\n\n\
+         a $\\def\\bar#1{<#1>}$\nb $\\bar{x}$ note[^1]\n\n\
+         Table: Caption $\\foo{t}$\n\n| $\\foo{d}$ |\n|---|\n| 1 |\n\n\
+         [^1]: Note $\\foo{n}$\n",
+    );
+    assert_eq!(out.warnings, [""; 0]);
+    assert_eq!(out.formulas(), 8, "{}", out.source);
+    assert!(!out.source.contains("newcommand"), "{}", out.source);
+    // Screen readers have the formula itself.
+    assert!(out.source.contains(r#""\\mathbf{h}""#), "{}", out.source);
+
+    // Not before its definition, and not from a footnote written before.
+    let out = render("$\\foo$ $\\newcommand{\\foo}{y}$ $\\foo$ $\\renewcommand{\\foo}{z}$");
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.warnings[0].ends_with(r"unknown command \foo"));
+    assert_eq!(out.formulas(), 1);
+}
+
+/// The blocks are measured, then the document is converted again: each formula has
+/// the same macros.
+#[test]
+fn macros_are_the_same_at_each_pass() {
+    let md = "$\\def\\a{1}$\n\n| $\\a$ | b |\n|---|---|\n| $\\def\\a{2} \\a$ | $\\a$ |\n\n\
+              ```\ncode\n```\n\n[](#t) $\\a$ $\\def\\a{3}$ $\\a$\n\n<a id=t></a>\n\n\
+              Table: $\\a$\n\n| $\\a$ |\n|---|\n| $\\def\\a{4} \\a$ |\n";
+    let codes = |source: &str| -> Vec<String> {
+        let calls = source.split("#md2pdf-math(block: false, \"").skip(1);
+        calls.map(|call| call[..1].to_string()).collect()
+    };
+    let out = render(md);
+    assert_eq!(out.warnings, [""; 0]);
+    // The caption comes first in the document, and last in the source.
+    let expected = ["1", "2", "2", "2", "3", "3", "4", "3"];
+    assert_eq!(codes(&out.source), expected, "{}", out.source);
+}
+
+/// A formula that only defines macros leaves no gap and takes no number.
+#[test]
+fn definitions_leave_nothing() {
+    let with = |definition: &str| {
+        format!("---\nmath: {{ numbering: true }}\n---\n{definition}# Title\n\ntext\n\n{definition}more\n\n$$x$$\n")
+    };
+    let body = |out: Output| {
+        out.source
+            .split("\n#show: template")
+            .nth(1)
+            .unwrap()
+            .to_string()
+    };
+    for template in ["default", "report"] {
+        let options = ["--template", template];
+        let without = body(render_with(&with(""), &options));
+        for definition in [
+            "$$\\newcommand{\\a}{b}$$\n\n",
+            "```math\n\\newcommand{\\a}{b}\n```\n\n",
+            "$\\def\\a{b}$\n$\\def\\c{d}$\n\n",
+        ] {
+            assert_eq!(body(render_with(&with(definition), &options)), without);
+        }
+    }
+}
+
+#[test]
+fn macros_of_the_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "math:\n  macros:\n    foo: '\\mathbf{#1}'\n    \\bar: z\n    nope: a\n";
+    fs::write(dir.path().join("md2pdf.yaml"), config).unwrap();
+    let input = dir.path().join("doc.md");
+    let md = "---\nmath: { size: 12pt, macros: { nope: b, more: '\\foo{c}' } }\n---\n\n\
+              $\\foo{x}$ $\\bar$ $\\nope$ $\\more$";
+    fs::write(&input, md).unwrap();
+    let doc = prepare(&Args::parse_from([Path::new("md2pdf"), &input])).unwrap();
+    assert_eq!(doc.warnings, [""; 0]);
+    for alt in [r"\\mathbf{x}", "z", "b", r"\\mathbf{c}"] {
+        assert!(doc.source.contains(&format!("\"{alt}\");")), "{alt}");
+    }
+    assert!(
+        !doc.source.contains("\"macros\": (\"foo\""),
+        "{}",
+        doc.source
+    );
+}
+
+/// Small texts that would become huge, or never end.
+#[test]
+fn macros_do_not_explode() {
+    let mut bomb = String::from("\\def\\a{xxxxxxxxxx}");
+    for (from, to) in ('a'..'j').zip('b'..='j') {
+        write!(bomb, "\\def\\{to}{{{}}}", format!("\\{from}").repeat(10)).unwrap();
+    }
+    let start = Instant::now();
+    let mut md = format!("${bomb}$\n\n$\\j$ $\\def\\x{{\\x\\x}}\\x$\n\n");
+    // Many formulas as long as possible: the document has a limit of its own.
+    md.push_str(&"$\\c\\c\\c$ ok\n\n".repeat(1000));
+    // A formula without macros is still one.
+    md.push_str("$y$\n");
+    let out = render(&md);
+    let warnings = out.warnings.join("\n");
+    for why in [
+        "with its macros replaced, it has more than 10000 characters",
+        "\\x: more than 32 macros inside each other",
+        "the macros of the document write more than 1000000 characters",
+    ] {
+        assert!(warnings.contains(why), "{why}: {warnings:.2000}");
+    }
+    assert!(
+        out.formulas() > 100 && out.formulas() < 1000,
+        "{}",
+        out.formulas()
+    );
+    let nested =
+        "\\def\\n#1{\\underbrace{#1}}".to_string() + &"\\n{".repeat(12) + "x" + &"}".repeat(12);
+    let out = render(&format!("${nested}$"));
+    assert_eq!(out.formulas(), 0);
+    let limit = Duration::from_secs(60);
+    assert!(start.elapsed() < limit, "{:?}", start.elapsed());
 }

@@ -124,7 +124,9 @@ impl Path {
             path.segments.push(Segment::Move(*first));
             path.segments.extend(
                 others
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|c| Segment::Curve([c[0], c[1], c[2]])),
             );
         }

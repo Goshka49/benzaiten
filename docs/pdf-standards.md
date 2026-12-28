@@ -22,7 +22,7 @@ cannot follow the standard, md2pdf gives the reasons, with their line, and write
 
 - [Which one to choose](#which-one-to-choose)
 - [What the document needs](#what-the-document-needs)
-- [Images](#images)
+- [Images](#images) and [PDF files](#pdf-files)
 - [Date](#date)
 - [Limits](#limits)
 
@@ -69,6 +69,21 @@ caption is used. An image with neither is a decoration, which screen readers ski
 In a template written in Typst, use `image("chart.png", alt: "...")`, or
 `pdf.artifact(image("line.png"))` for a decoration.
 
+### PDF files
+
+An image, a cover, a last page or a background can be a PDF file, in Typst code too. No
+standard accepts a PDF inside another one as it is: md2pdf draws the page again, at the same
+place and size. Without a standard, the file is kept as it is.
+
+- Its lines and its text stay sharp, but the text can no longer be selected, searched or read
+  aloud. With `ua-1`, describe the image: `![What it says](plan.pdf)`.
+- Its photos are kept without loss, so the PDF can be larger. Colors for print (CMYK) become
+  RGB. The gradients are images of 72 dots per inch.
+- With `a-1b` and `a-1a`, a page with something transparent, a gradient included, is refused.
+- Some pages are refused, with the reason: those that are damaged, very large or very long to
+  draw, some repeated patterns and masks, and fonts that need a table of characters (some old
+  Chinese, Japanese and Korean files). Convert these to SVG or PNG.
+
 ## Date
 
 A PDF that follows a standard holds the date when it was made. To always get the same file from
@@ -82,7 +97,6 @@ Without a standard, a PDF has no date.
 
 ## Limits
 
-- An image or a cover that is itself a PDF file is refused: convert it to SVG or PNG.
 - Every character needs a font that has it. Emoji need a font of emoji on the computer.
 - `a-1b` and `a-1a` refuse transparent images, the `watermark` of the templates, and some
   Mermaid diagrams, emoji and task lists, drawn with transparency.

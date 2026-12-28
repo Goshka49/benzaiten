@@ -43,17 +43,34 @@ impl Wanted {
     }
 }
 
-/// Links of a document: address and content.
+/// Links of a document: address and content. A `\ref` in a formula is a link without
+/// a text.
 pub(super) fn links<'i, 'e>(
     items: &'i [Item<'e>],
-) -> impl Iterator<Item = (&'i str, &'i [Item<'e>])> {
-    items.iter().enumerate().filter_map(|(at, (event, _))| {
-        let Event::Start(Tag::Link(url)) = event else {
-            return None;
-        };
-        let content = &items[at + 1..];
-        Some((&**url, &content[..end_of(content).unwrap_or(0)]))
-    })
+) -> impl Iterator<Item = (Cow<'i, str>, &'i [Item<'e>])> {
+    let link = |(at, (event, _)): (usize, &'i Item<'e>)| match event {
+        Event::Start(Tag::Link(url)) => {
+            let content = &items[at + 1..];
+            let content = &content[..end_of(content).unwrap_or(0)];
+            vec![(Cow::Borrowed(&**url), content)]
+        }
+        Event::Math {
+            formula: Ok(formula),
+            ..
+        } => {
+            let refs = formula.refs.iter();
+            refs.map(|name| (label_url(name).into(), &items[..0]))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    items.iter().enumerate().flat_map(link)
+}
+
+/// Address of a `\label`, as a link writes it.
+pub(super) fn label_url(name: &str) -> String {
+    // `%41` stays as it is.
+    format!("#{}", name.replace('%', "%25"))
 }
 
 /// Whether a link shows the number of its target: it has no text, or a `#`

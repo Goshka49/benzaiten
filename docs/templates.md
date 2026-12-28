@@ -133,7 +133,17 @@ header, footer, watermark, page background, cover and last page.
   are kept. An image without one is marked as a decoration, as [accessible PDF
   files](pdf-standards.md) require.
 
-Not taken over: charts and SmartArt. Older `.doc` files must be saved as `.docx`
+- **Charts**: columns, bars, lines, areas, pies, doughnuts, points, bubbles, radar
+  and stock charts are drawn again from the values kept in the file, with their
+  title, legend, axes and colors. 3D charts are drawn flat. The image is a sample:
+  it does not change with the document.
+- **SmartArt** diagrams use the drawing that Word saves with them. Without it, only
+  their texts are kept, as a list.
+- **Formulas** are written on one line: `a/b` for a fraction.
+- **Footnotes** of the cover and last page come after the text of their page.
+
+What cannot be taken over, such as a surface chart or a waterfall, is named in a
+note: put an image of it in the model. Older `.doc` files must be saved as `.docx`
 first. Compare the first PDF with your model.
 
 ## Cover and last page

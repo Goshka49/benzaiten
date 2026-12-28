@@ -287,11 +287,9 @@ const MESSAGES: &[(&str, &str, &[&str])] = &[
     ),
     (
         "embedding PDFs is currently not supported",
-        "a PDF file cannot be shown inside a PDF that follows a standard",
-        &[
-            "convert it to SVG or PNG: this is also needed for the cover, the last page and the \
-             backgrounds",
-        ],
+        // The others are drawn again: see `pdf_image`.
+        "a PDF file cannot be repeated as a pattern in a PDF that follows a standard",
+        &["convert it to SVG or PNG"],
     ),
     (
         "was not mapped to a code point",

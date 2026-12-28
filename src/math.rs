@@ -5,8 +5,10 @@ use crate::meta::{Metadata, Value};
 use crate::settings::{self, Kind};
 
 mod latex;
+mod macros;
 
-pub use latex::convert;
+pub use latex::{convert, is_blank, Formula};
+pub use macros::{problem as macro_problem, Macros};
 
 /// What the `math` setting accepts: `true`, `false` or the look of the formulas.
 pub const KIND: Kind = Kind::OrFlag(&Kind::Group(&[
@@ -15,6 +17,7 @@ pub const KIND: Kind = Kind::OrFlag(&Kind::Group(&[
     ("color", Kind::Color),
     ("align", Kind::Align),
     ("numbering", Kind::Numbering),
+    ("macros", Kind::Macros),
 ]));
 
 /// Whether `$...$` is a formula.
@@ -27,7 +30,8 @@ pub fn head(meta: &Metadata) -> String {
     if !is_enabled(meta) {
         return String::new();
     }
-    let set = |(_, value): &(String, Value)| *value != Value::Null;
+    // The macros are read before Typst.
+    let set = |(key, value): &(String, Value)| *value != Value::Null && key != "macros";
     let look = match meta.get("math") {
         Some(Value::Map(look)) => look.iter().filter(|entry| set(entry)).cloned().collect(),
         _ => Vec::new(),

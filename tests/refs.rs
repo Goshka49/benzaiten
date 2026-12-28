@@ -350,3 +350,129 @@ fn many_references_stay_fast() {
         start.elapsed()
     );
 }
+
+#[test]
+fn a_label_gives_a_number_to_a_formula() {
+    let md = "see $\\eqref{eq:a}$, $\\ref{eq:a}$, [](#eq:c), [no. #](#eq:b), $\\eqref{eq:t}$, \
+              $\\ref{eq:t}$.\n\n\
+              $$free$$\n\n$$a \\label{eq:a}$$\n\n\
+              ```math\n\\begin{align}\nb &= 1 \\label{eq:b} \\\\\nc &= 2 \\label{eq:c}\n\
+              \\end{align}\n```\n\n\
+              text $$t \\tag{T1} \\label{eq:t}$$ text\n\n\
+              then $x \\overset{\\eqref{eq:b}}{=} y$\n";
+    for template in ["default", "report"] {
+        let out = render(template, md);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        out.shows("see (1) , 1 , Equation (2) , no. (2) , (T1) , T1 .");
+        assert!(!out.text().contains("(3)"), "{:?}", out.pages);
+    }
+    // All the formulas have one, with this setting.
+    let numbered = |value: &str| {
+        let header = format!("---\nmath: {{ numbering: {value} }}\n---\n");
+        render("default", &format!("{header}{md}"))
+    };
+    numbered("\"[A]\"").shows("see [B] , B , Equation [C]");
+    // The document asks for no number at all.
+    let out = numbered("false");
+    let warnings = out.warnings.join("\n");
+    assert!(
+        warnings.contains("line 4: link to something without a number: #eq:a"),
+        "{warnings}"
+    );
+    assert!(out.text().contains("(T1)") && !out.text().contains("(1)"));
+}
+
+#[test]
+fn a_formula_can_refer_to_anything() {
+    let md =
+        "---\nnumbering: true\n---\n# T\n\n## Part\n\n$\\ref{part}$ $\\ref{v}$ $\\eqref{old}$\n\n\
+              <a id=v></a>\n![](i.png \"View\")\n\n<a id=old></a>\n\n$$x \\tag{9}$$\n";
+    let out = render("default", md);
+    out.shows("1 1 (9)");
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn wrong_labels_give_a_warning() {
+    let md = "a $\\ref{no}$ and $x \\eqref{no} y$\n\n$$x \\label{a}$$\n\n$$y \\label{a}$$\n\n\
+              $\\eqref{a}$ [](#a) $z \\label{b}$ $\\ref{b}$\n\n$\\foo \\label{c}$ $\\ref{c}$\n";
+    let out = render("default", md);
+    out.shows("a ?? and");
+    out.shows("(1) Equation (1)");
+    let warnings = out.warnings.join("\n");
+    for start in [
+        "line 1: reference to an unknown \\label: no",
+        "line 5: \\label written twice, the first one counts: a",
+        "line 7: link to something without a number: #b",
+        "line 9: formula shown as written: unknown command \\foo",
+        "line 9: reference to an unknown \\label: c",
+    ] {
+        assert!(warnings.contains(start), "{start}: {warnings}");
+    }
+    assert_eq!(out.warnings.len(), 6, "{warnings}");
+}
+
+/// A label is an anchor: it takes no place.
+#[test]
+fn a_label_does_not_move_the_document() {
+    let place = |label: &str, link: &str| {
+        let dir = folder();
+        let input = dir.path().join("doc.md");
+        let md = format!(
+            "Text\n\n$$x \\tag{{1}} {label}$$\n\nText\n\nin $$y \\tag{{2}}$$ line\n\n- item\n\n  \
+             ```math\n  z \\tag{{3}} {label}\n  ```\n\n[{link}](#a)\n\n# a\n"
+        );
+        fs::write(&input, md).unwrap();
+        let args = Args::parse_from(["md2pdf", input.to_str().unwrap(), "-l", "en"]);
+        let doc = prepare(&args).unwrap();
+        let doc = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+        let mut places = Vec::new();
+        for page in doc.pages() {
+            texts(&page.frame, typst::layout::Point::zero(), &mut places);
+        }
+        places
+    };
+    assert_eq!(place("", "l"), place("\\label{a}", "l"));
+}
+
+/// The references of the formulas are links, in the text and in a formula.
+#[test]
+fn references_of_formulas_are_links() {
+    let dir = folder();
+    let input = dir.path().join("doc.md");
+    let md = "---\ntitle: T\nlang: en\n---\n## H\n\n$\\eqref{a}$ $x \\overset{\\ref{a}}{=} y$ \
+              [z $\\eqref{a}$ $q \\ref{a}$](https://a.example)\n\n$$x \\label{a}$$\n";
+    fs::write(&input, md).unwrap();
+    for standard in ["a-2a,ua-1", "a-4"] {
+        let args = [
+            "md2pdf",
+            input.to_str().unwrap(),
+            "--pdf-standard",
+            standard,
+        ];
+        md2pdf::run(Args::parse_from(args)).unwrap();
+    }
+    fn has_link(frame: &Frame) -> bool {
+        frame.items().any(|(_, item)| match item {
+            FrameItem::Group(group) => has_link(&group.frame),
+            FrameItem::Link(typst::model::Destination::Location(_), _) => true,
+            _ => false,
+        })
+    }
+    for (text, expected) in [
+        (r"$\eqref{a}$", true),
+        (r"$x \overset{\ref{a}}{=} y$", true),
+        // A link cannot hold another one.
+        (r"[z $\eqref{a}$](https://a.example)", false),
+        (r"[$q \ref{a}$](https://a.example)", false),
+    ] {
+        fs::write(&input, format!("{text}\n\n$$x \\label{{a}}$$\n")).unwrap();
+        let doc = prepare(&Args::parse_from(["md2pdf", input.to_str().unwrap()])).unwrap();
+        let doc = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+        assert_eq!(
+            doc.pages().iter().any(|p| has_link(&p.frame)),
+            expected,
+            "{text}"
+        );
+    }
+}
