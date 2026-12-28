@@ -602,7 +602,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
 
     /// Records the probe of a block and returns its measurement, if known.
     fn measure(&mut self, probe: String) -> BlockLayout {
-        let layout = self.layouts.get(self.probes.len()).copied();
+        let layout = self.layouts.get(self.probes.len()).cloned();
         self.probes.push(take_marks(&probe).0);
         layout.unwrap_or_default()
     }
