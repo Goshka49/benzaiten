@@ -190,6 +190,20 @@ fn the_output_can_be_a_folder() {
     assert!(!folder.path("none").exists());
 }
 
+/// The shells of Windows give `*.md` as it is.
+#[cfg(windows)]
+#[test]
+fn a_pattern_gives_the_files_on_windows() {
+    let folder = Folder::new(&[("a.md", "# A"), ("b.md", "# B"), ("c.txt", "C")]);
+
+    let out = folder.run(&["*.md", "-o", "pdf/"]);
+    assert_eq!(out.code, Some(0), "{}", out.err);
+    assert!(folder.is_pdf("pdf/a.pdf") && folder.is_pdf("pdf/b.pdf"));
+    assert!(!folder.path("pdf/c.pdf").exists());
+
+    folder.refuses(&["*.markdown"], "input file does not exist: *.markdown");
+}
+
 #[test]
 fn no_file_is_lost() {
     let folder = Folder::new(&[

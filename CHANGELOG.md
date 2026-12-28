@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On Windows, `md2pdf *.md` converts the Markdown files of the folder, as on Linux and
+  macOS.
+
 ## 0.5.0
 
 ### Added
