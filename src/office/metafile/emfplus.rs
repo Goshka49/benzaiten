@@ -678,7 +678,9 @@ impl Plus {
         }
         let text = String::from_utf16_lossy(
             &text
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|b| u16::from_le_bytes([b[0], b[1]]))
                 .collect::<Vec<_>>(),
         );
@@ -740,7 +742,9 @@ impl Plus {
         };
         let font = self.font(flags)?;
         let units = glyphs
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| u16::from_le_bytes([b[0], b[1]]));
         let start = *places.first()?;
         let mut text = String::new();
@@ -1400,7 +1404,7 @@ impl Bitmap {
         let multiplied = raw.format == 0x000e_200b;
         let mut picture = dib::read(&header, data, alpha && multiplied, budget)?;
         if alpha && !multiplied {
-            let alphas = data.chunks_exact(4).map(|p| p[3]);
+            let alphas = data.as_chunks::<4>().0.iter().map(|p| p[3]);
             for (pixel, alpha) in picture.image.pixels_mut().zip(alphas) {
                 pixel[3] = alpha;
             }

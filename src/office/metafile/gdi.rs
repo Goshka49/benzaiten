@@ -294,7 +294,7 @@ impl Player {
 
     /// Creates a palette. Its entries hold a red, a green, a blue and options.
     pub fn palette(entries: &[u8]) -> Object {
-        let colors = entries.chunks_exact(4);
+        let colors = entries.as_chunks::<4>().0.iter();
         Object::Palette(Rc::new(colors.map(|c| [c[0], c[1], c[2], 255]).collect()))
     }
 
