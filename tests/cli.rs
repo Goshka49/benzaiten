@@ -190,7 +190,7 @@ fn the_output_can_be_a_folder() {
     assert!(!folder.path("none").exists());
 }
 
-/// The shells of Windows give `*.md` as it is.
+/// The shells of Windows give `*.md` as it is: the program finds the files.
 #[cfg(windows)]
 #[test]
 fn a_pattern_gives_the_files_on_windows() {
@@ -201,7 +201,7 @@ fn a_pattern_gives_the_files_on_windows() {
     assert!(folder.is_pdf("pdf/a.pdf") && folder.is_pdf("pdf/b.pdf"));
     assert!(!folder.path("pdf/c.pdf").exists());
 
-    folder.refuses(&["*.markdown"], "input file does not exist: *.markdown");
+    folder.refuses(&["*.markdown"], "no file matches *.markdown");
 }
 
 #[test]
