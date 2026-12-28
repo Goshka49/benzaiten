@@ -388,3 +388,166 @@ fn an_empty_text_makes_an_image_decorative() {
         assert!(alt.contains(label), "{alt}");
     }
 }
+
+/// PDF file with one page for each content. `resources` can name the object 3, a
+/// stream made of `stream`: its dictionary and its content.
+fn small_pdf(pages: &[&str], page: &str, resources: &str, stream: (&str, &[u8])) -> Vec<u8> {
+    let kids: String = (0..pages.len())
+        .map(|i| format!("{} 0 R ", 4 + 2 * i))
+        .collect();
+    let content = |dict: &str, data: &[u8]| {
+        let start = format!("<<{dict}/Length {}>>stream\n", data.len());
+        [start.as_bytes(), data, b"\nendstream"].concat()
+    };
+    let mut objects = vec![
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        format!("<</Type/Pages/Kids[{kids}]/Count {}>>", pages.len()).into_bytes(),
+        content(stream.0, stream.1),
+    ];
+    for (i, text) in pages.iter().enumerate() {
+        let dict = format!(
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]{page}/Contents {} 0 R\
+             /Resources<<{resources}>>>>",
+            5 + 2 * i
+        );
+        objects.push(dict.into_bytes());
+        objects.push(content("", text.as_bytes()));
+    }
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf.extend(format!("{} 0 obj\n", i + 1).bytes());
+        pdf.extend(object);
+        pdf.extend(b"\nendobj\n");
+    }
+    let start = pdf.len();
+    let size = objects.len() + 1;
+    pdf.extend(table.bytes());
+    pdf.extend(
+        format!("trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n").bytes(),
+    );
+    pdf
+}
+
+/// Drawing, text in a font that the file does not hold, and gradient.
+const DRAWING: &str = "1 0 0 rg 10 10 50 50 re f BT /F 20 Tf 20 70 Td (Hello) Tj ET /S sh";
+const RESOURCES: &str = "/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>\
+     /Shading<</S<</ShadingType 2/ColorSpace/DeviceRGB/Coords[100 0 200 0]\
+     /Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>";
+
+#[test]
+fn a_pdf_file_can_be_shown() {
+    let folder = Folder::new();
+    let pdf = small_pdf(&[DRAWING], "/Rotate 90", RESOURCES, ("", b""));
+    std::fs::write(folder.path("a.pdf"), pdf).unwrap();
+    let md = "---\ntemplate: report\ncover: a.pdf\nlast-page: a.pdf\n\
+              page: { background: a.pdf }\n---\n# T\n\n![A drawing](a.pdf)\n";
+    for standard in ["a-2b", "a-3b", "a-4", "a-2a,ua-1"] {
+        let out = folder.run(md, &["--pdf-standard", standard]);
+        assert!(out.ok, "{standard}: {}", out.err);
+        assert_eq!(out.err, "", "{standard}");
+    }
+    // `--dry-run` tells the same.
+    let out = folder.run(md, &["--pdf-standard", "a-2b", "--dry-run"]);
+    assert!(out.ok, "{}", out.err);
+    // Without a standard, the file is put as it is.
+    assert!(folder.run(md, &[]).has("/BaseFont/Helvetica"));
+}
+
+#[test]
+fn the_code_of_a_template_can_show_a_page_of_a_pdf_file() {
+    let folder = Folder::new();
+    let resources = "/XObject<</X 3 0 R>>";
+    // Only the first page draws an image that cannot be read.
+    let image = "/Type/XObject/Subtype/Image/Width 9/Height 9/ColorSpace/DeviceRGB\
+                 /BitsPerComponent 8/Filter/DCTDecode";
+    let pages = ["/X Do", "0 0 1 rg 0 0 50 50 re f"];
+    let pdf = small_pdf(&pages, "", resources, (image, b"nothing"));
+    std::fs::write(folder.path("a.pdf"), pdf).unwrap();
+    let run = |page: usize| {
+        let code = format!("#let page(meta) = image(\"a.pdf\", page: {page}, width: 5cm)\n");
+        std::fs::write(folder.path("cover.typ"), code).unwrap();
+        let md = "---\ntemplate: report\ncover: cover.typ\n---\n# T\n";
+        folder.run(md, &["--pdf-standard", "a-2b"])
+    };
+    let out = run(2);
+    assert!(out.ok, "{}", out.err);
+    let out = run(1);
+    assert!(!out.ok);
+    let expected = "a.pdf cannot follow a PDF standard: an image of this page cannot be read";
+    assert!(out.err.contains(expected), "{}", out.err);
+}
+
+#[test]
+fn a_transparent_pdf_file_is_refused_by_the_oldest_standard() {
+    let folder = Folder::new();
+    let states = "/ExtGState<</A<</ca .5>>>>";
+    let run = |content: &str, standard: &str| {
+        let pdf = small_pdf(&[content], "", states, ("", b""));
+        std::fs::write(folder.path("a.pdf"), pdf).unwrap();
+        folder.run("# T\n\n![x](a.pdf)\n", &["--pdf-standard", standard])
+    };
+    let out = run("0 0 50 50 re f", "a-1b");
+    assert!(out.ok, "{}", out.err);
+    let out = run("/A gs 0 0 50 50 re f", "a-2b");
+    assert!(out.ok, "{}", out.err);
+    let out = run("/A gs 0 0 50 50 re f", "a-1b");
+    assert!(!out.ok);
+    assert!(out.err.contains("transparent"), "{}", out.err);
+    assert!(out.err.contains("use a-2b"), "{}", out.err);
+}
+
+#[test]
+fn a_pdf_file_that_cannot_be_drawn_again_is_refused() {
+    let folder = Folder::new();
+    let tile = "/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 9 9]\
+                /XStep 20/YStep 20/Resources<<>>";
+    let form = "/Type/XObject/Subtype/Form/BBox[0 0 200 100]/Resources<</XObject<</X 3 0 R>>>>";
+    let huge = "/Type/XObject/Subtype/Image/Width 200000/Height 200000\
+                /ColorSpace/DeviceRGB/BitsPerComponent 8";
+    let shade = "/Pattern<</P<</PatternType 2/Shading<</ShadingType 2/ColorSpace/DeviceRGB\
+                 /Coords[0 0 9 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>\
+                 >>>>>>";
+    let font = "/Font<</J<</Type/Font/Subtype/Type0/BaseFont/Any/Encoding/90ms-RKSJ-H\
+                /DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Any/CIDSystemInfo\
+                <</Registry(Adobe)/Ordering(Japan1)/Supplement 2>>/FontDescriptor\
+                <</Type/FontDescriptor/FontName/Any/Flags 4>>>>]>>>>";
+    let blank = vec![b' '; 100];
+    let again = format!("0 0 m{} S{}", " 9 9 l".repeat(20_000), " /X Do".repeat(10)).into_bytes();
+    for (content, resources, stream, problem) in [
+        (
+            "/Pattern cs /P scn 0 0 99 99 re f",
+            "/Pattern<</P 3 0 R>>",
+            tile,
+            "repeated pattern",
+        ),
+        // It draws itself ten times, and so on.
+        ("/X Do", "/XObject<</X 3 0 R>>", form, "too large"),
+        ("/X Do", "/XObject<</X 3 0 R>>", huge, "too large"),
+        (
+            "/Pattern cs /P scn 0 0 1000000 1000000 re f",
+            shade,
+            "",
+            "too large",
+        ),
+        (
+            "BT /J 20 Tf 9 9 Td (ab) Tj ET",
+            font,
+            "",
+            "table of characters",
+        ),
+    ] {
+        let data = if stream == form { &again } else { &blank };
+        let pdf = small_pdf(&[content], "", resources, (stream, data));
+        std::fs::write(folder.path("a.pdf"), pdf).unwrap();
+        let md = "# T\n\n![x](a.pdf)\n";
+        assert!(folder.run(md, &[]).ok, "{content}");
+        let out = folder.run(md, &["--pdf-standard", "a-2b"]);
+        assert!(!out.ok && out.pdf.is_empty(), "{content}");
+        let start = "doc.md:3: a.pdf cannot follow a PDF standard: ";
+        assert!(out.err.contains(start), "{content}: {}", out.err);
+        assert!(out.err.contains(problem), "{content}: {}", out.err);
+        assert!(!out.err.contains("panicked"), "{}", out.err);
+    }
+}
