@@ -30,22 +30,36 @@ pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 /// to all the columns that have to wrap, even when a word does not fit and runs
 /// over the next column. Here, no column is narrower than its longest word, as
 /// long as the page allows it. Otherwise, the words that are too long are split.
-const PRELUDE: &str = r#"#set smartquote(enabled: false)
+///
+/// `sizes` holds the widths that a probe found (see `layout::BlockLayout`). A
+/// table is measured here without them only: Typst does it again at each pass on
+/// the document, and keeps every result.
+///
+/// A pattern is read once, not for each element: it takes as much time and memory
+/// as the layout of a page.
+const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
+#let md2pdf-long-word = regex("[^\s\u{200b}]{50,}")
+#set smartquote(enabled: false)
 #show table: set align(start)
 #show table: set par(justify: false)
 #let md2pdf-column-width(cells) = measure(table(columns: 1, ..cells)).width
 #let md2pdf-min-widths(words) = words.map(md2pdf-column-width)
-#let md2pdf-table(words, it) = layout(size => {
-  let room = size.width
-  if measure(it).width <= room + 0.01pt { return it }
-  let (children, ..options) = it.fields()
+#let md2pdf-limits(words, it) = {
   let count = words.len()
-  let cells = children.map(c => if c.func() == table.header { c.children } else { (c,) }).join()
+  let cells = it.children.map(c => if c.func() == table.header { c.children } else { (c,) }).join()
   let min = md2pdf-min-widths(words)
   let max = range(count).map(i => {
     let column = cells.enumerate().filter(((n, _)) => calc.rem(n, count) == i)
     calc.max(min.at(i), md2pdf-column-width(column.map(((_, c)) => c)))
   })
+  (min, max, md2pdf-column-width(([],)))
+}
+#let md2pdf-table(words, it, sizes: ()) = layout(size => {
+  let room = size.width
+  let (natural, ..limits) = if sizes != () { sizes } else { (measure(it).width,) }
+  if natural <= room + 0.01pt { return it }
+  let (children, ..options) = it.fields()
+  let (min, max, inset) = if limits != () { limits } else { md2pdf-limits(words, it) }
   // Same width for all, within the limits of each column.
   let share(low, high) = {
     let at(level) = low.zip(high).map(((l, h)) => calc.clamp(level.pt(), l.pt(), h.pt()) * 1pt)
@@ -58,11 +72,10 @@ const PRELUDE: &str = r#"#set smartquote(enabled: false)
   }
   let split = min.sum() > room
   let widths = if split { share(min.map(_ => 0pt), min) } else { share(min, max) }
-  let inset = md2pdf-column-width(([],))
   show table.cell: cell => {
     if not split or widths.at(cell.x) > min.at(cell.x) - 0.01pt { return cell }
     let inner = widths.at(cell.x) - inset - 1em.to-absolute()
-    show regex("[^\s\u{200b}]{2,}"): word => context {
+    show md2pdf-word: word => context {
       if measure(word).width <= inner { return word }
       // One break per line, so that a copied word stays as clean as possible.
       let (lines, line) = ((), "")
@@ -80,7 +93,8 @@ const PRELUDE: &str = r#"#set smartquote(enabled: false)
   table(..options, columns: widths, ..children)
 })
 #show raw: it => {
-  show regex("[^\s\u{200b}]{50,}"): word => word.text.clusters().join("\u{200b}")
+  if it.text.match(md2pdf-long-word) == none { return it }
+  show md2pdf-long-word: word => word.text.clusters().join("\u{200b}")
   it
 }
 "#;
@@ -434,6 +448,17 @@ fn chapter_warnings(results: Vec<ConvertResult>, inputs: &[Input]) -> Vec<String
     warnings
 }
 
+/// See `layout::reads_document`. The built-in templates do not, nor a template
+/// made of settings, which uses one of them.
+fn template_reads_document(template: &Template) -> bool {
+    if !template.has_code() {
+        return false;
+    }
+    let code = template.read(&template.entry()).and_then(Result::ok);
+    let code = code.and_then(|data| String::from_utf8(data.into_owned()).ok());
+    code.is_none_or(|code| layout::reads_document(&code))
+}
+
 /// Reads the Markdown, its settings and its template, measures its blocks and
 /// produces the Typst source. Several inputs become the chapters of one document.
 pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
@@ -697,32 +722,42 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
             .map(|(_, list)| format!("missing-probe(md2pdf-is-empty(\"{}\"))", list.name())),
     );
     let mut layouts = vec![BlockLayout::default(); probes.len()];
+    // The Typst code of the user can change the look of any block, and make it
+    // depend on the document.
+    let has_code = style.is_some() || template.has_code();
+    let reads_document =
+        style.as_deref().is_some_and(layout::reads_document) || template_reads_document(&template);
     // A failure is left to the final compilation, which knows its line.
-    let mut measure = |which: &[usize], before: &str, goal| {
+    let measure = |layouts: &mut [BlockLayout], which: &[usize], before: &str, goal| {
         let asked = which.iter().map(|&i| probes[i].as_str());
-        let source = build(&format!("{before}{}", layout::probe_markup(asked)));
+        let markup = layout::probe_markup(asked, !has_code, goal == Use::Blocks);
+        let source = build(&format!("{before}{markup}"));
         let doc = compile::compile_step(&source, goal, &access, &template);
         let found = doc.map(|doc| layout::read(&doc)).unwrap_or_default();
         for (&i, found) in which.iter().zip(found) {
             layouts[i] = found;
         }
-        convert_chapters(&chapters, &layouts[..count])
     };
     // The blocks first, without the document: this is faster, and the document is
-    // then laid out in its final form. The Typst code of the user could make them
-    // depend on the document.
-    let has_code = style.is_some() || template.has_code();
+    // then laid out in its final form.
     let (alone, linked): (Vec<usize>, Vec<usize>) =
-        (0..probes.len()).partition(|&i| !has_code && layout::is_alone(&probes[i]));
+        (0..probes.len()).partition(|&i| !reads_document && layout::is_alone(&probes[i]));
     if !alone.is_empty() {
-        results = measure(&alone, "", Use::Blocks);
-        if !args.watch {
-            compile::free_memory();
+        if args.watch {
+            measure(&mut layouts, &alone, "", Use::Blocks);
+        } else {
+            // Typst keeps all that it lays out: a few blocks at a time.
+            for group in layout::groups(&alone, |&i| probes[i].len()) {
+                measure(&mut layouts, group, "", Use::Blocks);
+                compile::free_memory();
+            }
         }
+        results = convert_chapters(&chapters, &layouts[..count]);
     }
     if !linked.is_empty() {
         let body = Body::new(&results, inputs, new_page).text;
-        results = measure(&linked, &body, Use::Probes);
+        measure(&mut layouts, &linked, &body, Use::Probes);
+        results = convert_chapters(&chapters, &layouts[..count]);
     }
     for ((key, list), _) in lists
         .iter()

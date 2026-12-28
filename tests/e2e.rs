@@ -1016,3 +1016,97 @@ fn nothing_of_the_measurements_stays_in_the_document() {
     let source = prepare(&args).unwrap().source;
     assert!(!source.contains("probe"), "{source}");
 }
+
+/// Tables and code of all sizes, in all the places of a document.
+fn blocks() -> String {
+    let table = |start: &str, columns: usize, rows: usize, cell: &str| -> String {
+        let row = |text: &str| format!("{start}|{}\n", format!(" {text} |").repeat(columns));
+        row("**Head**") + &row("---") + &row(cell).repeat(rows)
+    };
+    let text = "Some *text* with `code` that is long enough to wrap";
+    let long = "Internationalization_of_a_very_long_name";
+    let mut md = String::from("---\nlang: en\n---\n# Title\n\n");
+    for (start, columns, rows, cell) in [
+        ("", 2, 3, "a"),
+        ("", 1, 60, "a"),
+        ("", 3, 12, text),
+        ("", 4, 3, long),
+        ("", 9, 30, long),
+        ("> ", 3, 4, text),
+        ("  ", 3, 4, text),
+        ("", 2, 3, "a ![i](i.png) <br> b"),
+    ] {
+        md.push_str(if start == "  " {
+            "- item\n\n"
+        } else {
+            "\nText\n\n"
+        });
+        md.push_str(&table(start, columns, rows, cell));
+    }
+    md.push_str("\nTable: A caption\n\n");
+    md.push_str(&table("", 3, 12, text));
+    md.push_str("\n<!-- landscape -->\n\n");
+    md.push_str(&table("", 3, 30, text));
+    md.push_str("\n<!-- /landscape -->\n\n```\nshort\n");
+    md.push_str(&"x ".repeat(80));
+    md.push_str("\n```\n");
+    md
+}
+
+/// What is not measured, because the result is known, changes nothing.
+#[test]
+fn blocks_measured_alone_give_the_same_pdf() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy("tests/fixtures/1x1.png", dir.path().join("i.png")).unwrap();
+    let input = dir.path().join("doc.md");
+    std::fs::write(&input, blocks()).unwrap();
+    let pdf = |style: &str, template: &str| {
+        let output = dir.path().join("out.pdf");
+        let path = dir.path().join("style.typ");
+        std::fs::write(&path, style).unwrap();
+        let mut args = test_args(
+            &input,
+            &output,
+            Some(&path).filter(|_| !style.is_empty()).map(|p| &**p),
+        );
+        args.template = Some(template.to_string());
+        let source = prepare(&args).unwrap().source;
+        run(args).unwrap();
+        (
+            std::fs::read(&output).unwrap(),
+            source.matches(", sizes: (").count(),
+        )
+    };
+    for (template, style) in [("default", md2pdf::DEFAULT_STYLE), ("report", "#let a = 1")] {
+        let (plain, known) = pdf("", template);
+        // All but those of the quote and of the list. The other one is the
+        // definition.
+        assert_eq!(known, 9, "{template}");
+        // Code of the user: the figure could have another look.
+        let (styled, known) = pdf(style, template);
+        assert_eq!(known, 8, "{template}");
+        assert!(styled == plain, "{template}: another PDF");
+        // This code could count the tables: they are measured in the document.
+        let (linked, known) = pdf(&format!("{style}\n#let b = counter(\"b\")"), template);
+        assert_eq!(known, 1, "{template}");
+        assert!(linked == plain, "{template}: another PDF");
+    }
+}
+
+/// A pattern read for each element took more time and memory than the text.
+#[test]
+fn a_pattern_is_read_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = {
+        let input = dir.path().join("doc.md");
+        std::fs::write(&input, "`a`\n").unwrap();
+        prepare(&test_args(&input, Path::new("unused.pdf"), None))
+            .unwrap()
+            .source
+    };
+    // In a rule, `regex` is read again each time the rule applies.
+    for line in source.lines().filter(|line| line.contains("regex(")) {
+        assert!(line.starts_with("#let "), "{line}");
+    }
+    assert!(source.contains("regex("));
+}
