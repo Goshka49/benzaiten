@@ -88,10 +88,13 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
         .zip(chapters)
         .map(|(text, chapter)| html::prepare(text, chapter.opts.math))
         .collect();
+    // Each file has its own macros, as when it is converted alone. What they can write
+    // is limited for the whole PDF.
+    let mut written = 0;
     let mut parts: Vec<Part> = texts
         .iter()
         .zip(chapters)
-        .map(|((text, definitions), chapter)| Part::read(text, *definitions, chapter))
+        .map(|((text, definitions), chapter)| Part::read(text, *definitions, chapter, &mut written))
         .collect();
 
     let mut source_list = SourceList::Off;
@@ -121,7 +124,7 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
     let mut anywhere = Wanted::default();
     for (current, part) in parts.iter().enumerate() {
         for (url, content) in links(&part.items) {
-            match destination(chapters, current, url) {
+            match destination(chapters, current, &url) {
                 Some((Some(chapter), name)) => wanted[chapter].add(name, content),
                 Some((None, name)) => anywhere.add(name, content),
                 None => {}
@@ -148,14 +151,14 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
     for (current, (part, chapter)) in parts.into_iter().zip(chapters).enumerate() {
         let targets = links(&part.items)
             .filter_map(|(url, _)| {
-                let (place, name) = destination(chapters, current, url)?;
+                let (place, name) = destination(chapters, current, &url)?;
                 let target = match place {
                     Some(place) => names[place].get(&name),
                     None => names[current]
                         .get(&name)
                         .or_else(|| names.iter().find_map(|names| names.get(&name))),
                 };
-                Some((url.to_string(), target.cloned()))
+                Some((url.into_owned(), target.cloned()))
             })
             .collect();
         let layouts = layouts.get(start..).unwrap_or_default();
@@ -187,12 +190,14 @@ struct Part<'e> {
 }
 
 impl<'e> Part<'e> {
-    fn read(markdown: &'e str, definitions: bool, chapter: &Chapter) -> Self {
+    fn read(markdown: &'e str, definitions: bool, chapter: &Chapter, written: &mut usize) -> Self {
         let opts = &chapter.opts;
         let html::Reading {
             mut items,
             mut warnings,
         } = html::read(markdown, definitions, opts.math);
+        // First: a formula that only defines macros is not there, even before the title.
+        read_formulas(&mut items, &opts.macros, written, &mut warnings);
         read_citations(&mut items, &opts.bibliography, &mut warnings);
         // What the title loses once it is a text.
         let first = first_heading(&items).map(|(place, text)| {

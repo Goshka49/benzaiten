@@ -7,6 +7,7 @@
 // names are those of Typst 0.15.
 
 #import "/@templates/report/common.typ": is-false, is-true, read-align, to-length
+#import "/@templates/report/elements.typ": number-of-target
 
 #let em(text) = float(text) * 1em
 
@@ -180,6 +181,8 @@
 // and the one that applies to the document. The size and the color are set
 // around each formula: inside, a formula in a box would take them again.
 #let formulas(settings) = {
+  // Without this setting, only the formulas with a `\label` have a number.
+  let for-label = if "numbering" in settings { (:) } else { (numbering: "(1)") }
   let numbering = settings.at("numbering", default: false)
   let numbering = if is-false(numbering) { none } else if is-true(numbering) { "(1)" } else { numbering }
   let options = (:)
@@ -188,12 +191,22 @@
   let fonts = settings.at("font", default: ())
   let fonts = if type(fonts) == array { fonts } else { (fonts,) }
 
-  let formula(block: false, tag: none, code, source) = {
+  // `refs` holds the names of the targets of `\ref`, or none for those not found.
+  let formula(block: false, tag: none, labeled: false, refs: (), links: true, code, source) = {
+    let reference(bare) = i => {
+      let name = refs.at(i, default: none)
+      if name == none { return "??" }
+      let number = number-of-target(name, bare: bare)
+      if links { link(label(name), number) } else { number }
+    }
+    let scope = scope + (texref: reference(true), texeqref: reference(false))
     let body = eval(code, mode: "math", scope: scope)
     let equation = if block and tag != none {
       // `\tag` replaces the number, and is not counted.
       let uncount = counter(math.equation).update(n => n - 1)
-      math.equation(block: true, alt: source, numbering: _ => [(#tag)], body + uncount)
+      math.equation(block: true, alt: source, numbering: _ => "(" + tag + ")", body + uncount)
+    } else if labeled {
+      math.equation(block: block, alt: source, ..for-label, body)
     } else {
       math.equation(block: block, alt: source, body)
     }

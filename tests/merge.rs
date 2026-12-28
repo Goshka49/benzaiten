@@ -276,3 +276,23 @@ fn hostile_chapters() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// The macros of a file are its own, those of the settings are for all. A label is
+/// found in the other files.
+#[test]
+fn formulas_of_the_chapters() {
+    let a =
+        "---\nmath: { macros: { own: s } }\n---\n# A\n\n$\\def\\foo{x}\\foo \\own$ $\\eqref{far}$ \
+             $\\eqref{same}$\n\n$$a \\label{same}$$\n";
+    let b = "# B\n\n$\\own$ $\\foo$ $\\eqref{same}$\n\n$$b \\label{same} \\label{far}$$\n";
+    let book = merge(&[("a.md", a), ("b.md", b)], &[]);
+    let warnings: Vec<&str> = book
+        .messages
+        .lines()
+        .filter(|l| l.contains("warning"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("b.md:3: formula shown as written: unknown command \\foo"));
+    assert!(book.pages[0].contains("(2) (1)"), "{:?}", book.pages);
+    assert!(book.pages[1].contains("(2) "), "{:?}", book.pages);
+}

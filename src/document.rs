@@ -638,6 +638,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
         access: doc_access,
         first_line: Some(first_line(input, markdown)),
         math: math::is_enabled(&meta),
+        macros: math::Macros::read(&meta),
         mermaid: mermaid::Options::read(&meta),
         remote,
         bibliography: bibliography::Options::read(&meta, &access, &mut meta_warnings)?,

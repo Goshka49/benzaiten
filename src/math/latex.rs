@@ -13,7 +13,7 @@ use typst::syntax::{parse_math, SyntaxKind as Typst, SyntaxNode as TypstNode};
 use crate::escape::{escape_string, is_newline};
 
 /// Longest formula, in bytes.
-const MAX_LENGTH: usize = 10_000;
+pub(super) const MAX_LENGTH: usize = 10_000;
 
 /// Longest result, in bytes.
 const MAX_RESULT: usize = 200_000;
@@ -53,6 +53,22 @@ pub struct Formula {
     pub code: String,
     /// Number given by `\tag{...}`.
     pub tag: Option<String>,
+    /// Names given by `\label{...}`.
+    pub labels: Vec<String>,
+    /// Names of the `\ref{...}`: the code has their places in this list.
+    pub refs: Vec<String>,
+}
+
+impl Formula {
+    /// Whether the formula is only a `\ref` or a `\eqref`, and whether the number is
+    /// then bare.
+    pub fn is_reference(&self) -> Option<bool> {
+        match self.code.as_str() {
+            "texref(#0)" => Some(true),
+            "texeqref(#0)" => Some(false),
+            _ => None,
+        }
+    }
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -72,7 +88,7 @@ enum Command {
     Size(&'static str),
     /// Read by name.
     Special,
-    /// Defines other commands: a small text could become a huge formula.
+    /// Defines other commands. See `macros.rs`, which reads them before.
     Macro,
 }
 
@@ -88,6 +104,8 @@ const SPECIAL: &[&str] = &[
     "hspace",
     "tag",
     "label",
+    "ref",
+    "eqref",
     "hline",
 ];
 
@@ -218,6 +236,8 @@ pub fn convert(latex: &str) -> Result<Formula> {
         boxes: 0,
         costly: 0,
         tag: None,
+        labels: Vec::new(),
+        refs: Vec::new(),
     };
     let code = match reader.whole_environment() {
         // Its lines are those of the formula.
@@ -231,11 +251,55 @@ pub fn convert(latex: &str) -> Result<Formula> {
     Ok(Formula {
         code,
         tag: reader.tag,
+        labels: reader.labels,
+        refs: reader.refs,
     })
 }
 
+/// Whether a formula shows nothing: it only has spaces and comments.
+pub fn is_blank(latex: &str) -> bool {
+    tokens(latex)
+        .iter()
+        .all(|(token, ..)| *token == Token::Space)
+}
+
+/// Whether a command defines another one.
+pub(super) fn is_definition(name: &str) -> bool {
+    MACROS.contains(&name)
+}
+
+pub(super) fn is_command(name: &str) -> bool {
+    COMMANDS.contains_key(name)
+}
+
+/// Whether a document can give another meaning to a command. The others are read by
+/// name, or are characters that are escaped.
+pub(super) fn can_define(name: &str) -> bool {
+    let is_word = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphabetic());
+    let mark = |c: char| c.is_ascii_punctuation() && !r"\{}$%&#_^".contains(c);
+    let is_mark = name.chars().count() == 1 && name.chars().all(mark);
+    let reserved = SPECIAL.contains(&name) || MACROS.contains(&name);
+    (is_word || is_mark) && !reserved && !matches!(name, "right" | "end")
+}
+
+/// Number of arguments that a command takes, and whether it can have `[...]`
+/// before.
+pub(super) fn command_arguments(name: &str) -> (usize, bool) {
+    match (COMMANDS.get(name), name) {
+        (Some(Command::Call(_, count)), _) => (usize::from(*count), false),
+        (Some(Command::Text(_)), _) => (1, false),
+        (Some(Command::Arrow(_)), _) | (_, "sqrt") => (1, true),
+        (_, "textcolor" | "colorbox") => (2, true),
+        (_, "color") => (1, true),
+        (_, "begin" | "end" | "substack" | "hspace" | "tag" | "label" | "ref" | "eqref") => {
+            (1, false)
+        }
+        _ => (0, false),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Token<'l> {
+pub(super) enum Token<'l> {
     Open,
     Close,
     /// `&`
@@ -254,8 +318,8 @@ enum Token<'l> {
     Char(char),
 }
 
-/// Cuts a formula in tokens, each with its place. Comments are dropped.
-fn tokens(latex: &str) -> Vec<(Token<'_>, usize)> {
+/// Cuts a formula in tokens, each with its start and its end. Comments are dropped.
+pub(super) fn tokens(latex: &str) -> Vec<(Token<'_>, usize, usize)> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(c) = latex[at..].chars().next() {
@@ -286,7 +350,7 @@ fn tokens(latex: &str) -> Vec<(Token<'_>, usize)> {
             c if c.is_whitespace() => Token::Space,
             c => Token::Char(c),
         };
-        out.push((token, start));
+        out.push((token, start, at));
     }
     out
 }
@@ -424,7 +488,7 @@ enum Piece {
 
 struct Reader<'l> {
     latex: &'l str,
-    tokens: Vec<(Token<'l>, usize)>,
+    tokens: Vec<(Token<'l>, usize, usize)>,
     at: usize,
     /// `&` and `\\` have a meaning here.
     rows: bool,
@@ -432,11 +496,13 @@ struct Reader<'l> {
     boxes: usize,
     costly: usize,
     tag: Option<String>,
+    labels: Vec<String>,
+    refs: Vec<String>,
 }
 
 impl<'l> Reader<'l> {
     fn peek(&self) -> Option<Token<'l>> {
-        self.tokens.get(self.at).map(|(token, _)| *token)
+        self.tokens.get(self.at).map(|(token, ..)| *token)
     }
 
     fn next(&mut self) -> Option<Token<'l>> {
@@ -598,7 +664,8 @@ impl<'l> Reader<'l> {
                 None
             }
             (_, "label") => {
-                self.raw_argument(name)?;
+                let label = self.reference(name)?;
+                self.labels.push(label);
                 None
             }
             (_, "tag") => {
@@ -683,6 +750,16 @@ impl<'l> Reader<'l> {
             }
         }
         Err(Stop::Brace.missing())
+    }
+
+    /// Name in a `\label` or a `\ref`.
+    fn reference(&mut self, name: &str) -> Result<String> {
+        let text = self.raw_argument(name)?;
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            return Err(format!("\\{name} without a name"));
+        }
+        Ok(text)
     }
 
     /// `[model]{color}`, as `#rrggbb`.
@@ -806,6 +883,15 @@ impl<'l> Reader<'l> {
                 let width = ems(width).ok_or_else(|| format!("wrong width {}", shown(width)))?;
                 format!("texspace(#\"{width}\")")
             }
+            "ref" | "eqref" => {
+                let target = self.reference(name)?;
+                let known = self.refs.iter().position(|known| *known == target);
+                let at = known.unwrap_or(self.refs.len());
+                if known.is_none() {
+                    self.refs.push(target);
+                }
+                format!("tex{name}(#{at})")
+            }
             _ => return Err(format!("\\{name} cannot be there")),
         })
     }
@@ -854,6 +940,8 @@ impl<'l> Reader<'l> {
         self.boxes = 0;
         self.costly = 0;
         self.tag = None;
+        self.labels.clear();
+        self.refs.clear();
         None
     }
 
@@ -1090,7 +1178,7 @@ fn join_parts(parts: &[String]) -> String {
 const COMMENT: &str = "/**/";
 
 /// Start of a text of the document, for a message.
-fn shown(text: &str) -> String {
+pub(super) fn shown(text: &str) -> String {
     const MAX: usize = 40;
     let clean = |c: char| if c.is_control() { ' ' } else { c };
     let mut short: String = text.chars().take(MAX).map(clean).collect();
@@ -1208,6 +1296,8 @@ static FUNCTIONS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
         "texbig",
         "texaligned",
         "texarray",
+        "texref",
+        "texeqref",
     ];
     let commands = COMMANDS.values().filter_map(|command| match command {
         Command::Call(name, _)

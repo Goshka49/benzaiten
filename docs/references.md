@@ -26,7 +26,8 @@ Table: Sales by region
 ```
 
 The anchor can also be in the paragraph of the caption, `<a id="sales"></a>Table: Sales`.
-A display formula takes one in the same way, just before it. A heading needs no anchor:
+A display formula takes one in the same way, just before it, or has a
+[`\label`](math.md#numbers-and-references). A heading needs no anchor:
 its name is the one that Git hosting gives it, such as `#sales-by-region`.
 
 ## Refer to it
@@ -42,9 +43,12 @@ its name is the one that Git hosting gives it, such as `#sales-by-region`.
 - In the text of a link to an anchor, a `#` that stands alone is replaced by the number.
   Those of `C#` and `#1` stay, and so does one written as code.
 
+In a formula, `$\ref{sales}$` shows the number too.
+
 A target without a number (a table without a caption, a heading without the `numbering`
-setting) gives a warning with the line. An empty link then shows the text of the heading
-or of the caption, or else the name of the anchor.
+setting, a formula without a `\label` or the `math.numbering` setting) gives a warning
+with the line. An empty link then shows the text of the heading or of the caption, or
+else the name of the anchor.
 
 ## Lists of figures and tables
 
