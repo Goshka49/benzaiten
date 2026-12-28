@@ -5,17 +5,22 @@ use std::collections::HashMap;
 use anyhow::{bail, Result};
 use roxmltree::{Document, Node};
 
+use super::chart::{self, chart_image};
 use super::fields::{property, KNOWN};
+use super::formula;
 use super::images::Images;
-use super::lists::{bullet, number as list_number, Choice, Level, List, Mark, MAX_LEVELS};
+use super::lists::{
+    bullet, label, number as list_number, symbols, Choice, Level, List, Mark, MAX_LEVELS,
+};
 use super::model::{
-    height, plain, Align, Block, Cell, Fill, Heading, Line, Model, Page, Par, ParStyle, Placed,
-    Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
+    height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Model, Page, Par, ParStyle,
+    Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NODES, MAX_STOPS, MAX_TABS};
+use super::preset;
 use super::read::{
-    align, chain, describe, description, has_look, is_drawn, known_shape, line, style_work,
-    table_look, valign, whole_image, Inline,
+    align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
+    style_work, table_look, valign, whole_image, Inline,
 };
 use super::xml::{attr, child, find, font_name, font_size, hex, language, length, number, path};
 
@@ -92,6 +97,20 @@ struct Reader<'p, 'd, 'i> {
     sections: Vec<Section>,
     /// Master page that follows the current one at the next page break.
     next: Option<String>,
+    /// Language of the numbers of the charts.
+    lang: String,
+    /// Styles of the lists being read, the item that starts, and the number of
+    /// lists so far.
+    open_lists: Vec<String>,
+    item: Option<Item>,
+    list_count: usize,
+    /// Elements at a fixed place, found in a cell or a shape.
+    fixed: Vec<Block>,
+    /// From the text of the page to the cell being read.
+    cell_left: f64,
+    /// Texts of the notes of the last element, then of the current page.
+    new_notes: Vec<Block>,
+    page_notes: Vec<Block>,
 }
 
 pub fn read(package: &mut Package) -> Result<Model> {
@@ -132,6 +151,14 @@ pub fn read(package: &mut Package) -> Result<Model> {
         shape_text: None,
         sections: Vec::new(),
         next: None,
+        lang: String::new(),
+        open_lists: Vec::new(),
+        item: None,
+        list_count: 0,
+        fixed: Vec::new(),
+        cell_left: 0.0,
+        new_notes: Vec::new(),
+        page_notes: Vec::new(),
     };
     let fonts = reader.read_fonts(&[&styles, &content]);
     for (doc, scope) in [(&styles, Scope::Pages), (&content, Scope::Content)] {
@@ -149,6 +176,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
             None => lang.to_string(),
         });
         model.lang = lang.as_deref().and_then(language);
+        reader.lang = model.lang.clone().unwrap_or_default();
     }
 
     let body = path(content.root_element(), &["body", "text"]);
@@ -167,6 +195,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
     {
         reader.body(node);
     }
+    reader.end_page();
 
     reader.scope = Scope::Common;
     (model.text, model.par) = reader.style("paragraph", "Standard");
@@ -184,8 +213,14 @@ pub fn read(package: &mut Package) -> Result<Model> {
     }
     model.numbering = reader.heading_numbering(&styles);
     model.lists = reader.lists(model.adds_spaces);
+    let mut sections = std::mem::take(&mut reader.sections);
+    let mut left = MAX_NODES;
+    label(&mut sections, |list| {
+        left = left.checked_sub(reader.list_style(list)?.descendants().len())?;
+        Some(reader.list(list, "Standard", false)?.levels)
+    });
     model.table = reader.table.take().unwrap_or_default();
-    model.sections = std::mem::take(&mut reader.sections);
+    model.sections = sections;
     model.watermark = reader.watermark.take();
     model.files = std::mem::take(&mut reader.images.files);
     model.files.extend(fonts);
@@ -195,6 +230,38 @@ pub fn read(package: &mut Package) -> Result<Model> {
 
 fn is(node: Node, name: &str) -> bool {
     node.is_element() && node.tag_name().name() == name
+}
+
+/// Note about an object that only LibreOffice can show.
+const NO_IMAGE: &str = "an embedded object cannot be read: put an image of it in the model";
+
+fn is_drawing(node: Node) -> bool {
+    matches!(
+        node.tag_name().name(),
+        "frame"
+            | "rect"
+            | "custom-shape"
+            | "ellipse"
+            | "circle"
+            | "line"
+            | "polygon"
+            | "polyline"
+            | "path"
+            | "g"
+            | "caption"
+            | "connector"
+            | "measure"
+            | "regular-polygon"
+            | "scene"
+            | "control"
+            | "page-thumbnail"
+    )
+}
+
+/// Section that the document does not show.
+fn is_hidden(node: Node) -> bool {
+    is(node, "section")
+        && (attr(node, "display") == Some("none") || attr(node, "is-hidden") == Some("true"))
 }
 
 fn read_properties(package: &mut Package, model: &mut Model) {
@@ -397,6 +464,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             italic: get("font-style").map(|v| v != "normal"),
             underline: get("text-underline-style").map(|v| v != "none"),
             caps: get("text-transform").map(|v| v == "uppercase"),
+            hidden: get("display").map(|v| v == "none"),
         }
     }
 
@@ -710,6 +778,39 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         })
     }
 
+    /// Reads the parts of a list, or of another holder, with `read`.
+    fn inside(&mut self, node: Node, mut read: impl FnMut(&mut Self, Node)) {
+        let is_list = is(node, "list");
+        if is_list {
+            let own = attr(node, "style-name").map(str::to_string);
+            let name = own.or_else(|| self.open_lists.last().cloned());
+            let name = name.or_else(|| {
+                // The style of its first text can bring the list.
+                let first = node.descendants().find(|n| is(*n, "p"))?;
+                self.style_list(attr(first, "style-name")?)
+            });
+            if self.open_lists.is_empty() && attr(node, "continue-numbering") != Some("true") {
+                self.list_count += 1;
+            }
+            self.open_lists.push(name.unwrap_or_default());
+        }
+        self.item = match self.open_lists.last() {
+            Some(list) if is(node, "list-item") => Some(Item {
+                list: list.clone(),
+                start: self.list_count,
+                level: (self.open_lists.len() - 1).min(MAX_LEVELS - 1),
+            }),
+            _ => None,
+        };
+        for n in node.children().filter(Node::is_element) {
+            read(self, n);
+        }
+        self.item = None;
+        if is_list {
+            self.open_lists.pop();
+        }
+    }
+
     /// Counts the items of a list of the body, with those of the lists inside.
     fn count_list(&mut self, node: Node) {
         let first = node.descendants().find(|n| is(*n, "p") || is(*n, "h"));
@@ -771,8 +872,13 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         (self.scope, self.in_body) = (Scope::Pages, false);
         let bands = |reader: &mut Self, page: &Page, suffix: &str| {
             reader.page = page.clone();
-            ["header", "footer"]
-                .map(|name| part(&format!("{name}{suffix}")).map(|n| reader.blocks(n)))
+            ["header", "footer"].map(|name| {
+                part(&format!("{name}{suffix}")).map(|n| {
+                    let mut blocks = reader.band(n);
+                    blocks.append(&mut reader.fixed);
+                    blocks
+                })
+            })
         };
         let mut read = bands(self, &page, "");
         for (blocks, band, side) in [(&read[0], header, 0), (&read[1], footer, 2)] {
@@ -837,7 +943,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
 
     /// Reads an element of the text into the current section.
     fn body(&mut self, node: Node) {
-        if self.package.refused.is_some() {
+        if self.package.refused.is_some() || is_hidden(node) {
             return;
         }
         if matches!(
@@ -847,9 +953,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             if is(node, "list") && !node.parent().is_some_and(|n| is(n, "list-item")) {
                 self.count_list(node);
             }
-            for n in node.children().filter(Node::is_element) {
-                self.body(n);
-            }
+            self.inside(node, Self::body);
             return;
         }
         let family = if is(node, "table") {
@@ -864,6 +968,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             .filter(|m| self.masters.contains_key(m));
         let mut opened = false;
         if let Some(master) = master {
+            self.end_page();
             if self.sections.iter().all(|s| s.blocks.is_empty()) {
                 self.sections.clear();
                 self.open_section(&master);
@@ -879,10 +984,24 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 continue;
             }
             opened &= matches!(block, Block::Placed(_));
+            if breaks {
+                self.end_page();
+            }
             if breaks && self.next.is_some() && !self.is_page_empty() {
                 let next = self.next.take().unwrap_or_default();
                 self.open_section(&next);
             }
+            self.push(block);
+        }
+        for block in std::mem::take(&mut self.fixed) {
+            self.push(block);
+        }
+        self.page_notes.append(&mut self.new_notes);
+    }
+
+    /// Adds the notes of a page after its text.
+    fn end_page(&mut self) {
+        for block in std::mem::take(&mut self.page_notes) {
             self.push(block);
         }
     }
@@ -905,8 +1024,28 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             .collect()
     }
 
+    /// Content of a header or footer, which can have three parts side by side.
+    fn band(&mut self, node: Node) -> Vec<Block> {
+        let part = |name: &str| child(node, name);
+        let parts = ["region-left", "region-center", "region-right"].map(part);
+        if parts.iter().all(Option::is_none) {
+            return self.blocks(node);
+        }
+        let cells = parts.map(|part| Cell {
+            blocks: part.map_or(Vec::new(), |n| self.nested(n)),
+            valign: "top",
+            span: 1,
+            ..Default::default()
+        });
+        vec![Block::Table(Table {
+            rows: vec![cells.into()],
+            inset: Some(0.0),
+            ..Default::default()
+        })]
+    }
+
     fn block(&mut self, node: Node) -> Vec<Block> {
-        if self.package.refused.is_some() {
+        if self.package.refused.is_some() || is_hidden(node) {
             return Vec::new();
         }
         match node.tag_name().name() {
@@ -924,17 +1063,25 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 }
             }
             "section" | "list" | "list-item" | "list-header" | "numbered-paragraph" => {
-                self.blocks(node)
+                let mut blocks = Vec::new();
+                self.inside(node, |reader, n| blocks.extend(reader.block(n)));
+                blocks
             }
             "soft-page-break" => vec![Block::SoftBreak],
             "table-of-content" => vec![Block::Par(Par {
                 role: Role::Contents,
                 ..Default::default()
             })],
+            // Made again for each document, or not shown.
+            "illustration-index" | "table-index" | "object-index" | "user-index"
+            | "alphabetical-index" | "bibliography" | "tracked-changes" => Vec::new(),
             _ => {
                 // Elements anchored to the page.
                 let mut line = Inline::default();
                 self.drawing(node, &mut line);
+                if !line.par.runs.is_empty() {
+                    line.blocks.push(Block::Par(line.par));
+                }
                 line.blocks
             }
         }
@@ -952,16 +1099,21 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         self.package.count(style.tabs.len());
         let break_after = self.get("paragraph", &name).is_some_and(|s| s.break_after);
         let mut line = Inline {
-            blocks: Vec::new(),
             par: Par {
                 role: self.role(node, &name),
                 mark: text.clone(),
                 style,
+                item: self.item.take().filter(|_| self.in_body),
                 runs: Vec::new(),
             },
+            ..Default::default()
         };
         if line.par.style.page_break.take() == Some(true) {
             line.blocks.push(Block::PageBreak);
+        }
+        let hides = |n: Node| is(n, "hidden-paragraph") && attr(n, "is-hidden") == Some("true");
+        if node.children().any(hides) {
+            return line.blocks;
         }
         self.inline(node, &text, &mut line);
         // The space at the end of a paragraph is not shown.
@@ -971,11 +1123,11 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         line.par
             .runs
             .retain(|r| !matches!(r, Run::Text(t, _) if t.is_empty()));
-        line.blocks.push(Block::Par(line.par));
+        let mut blocks = line.end();
         if break_after {
-            line.blocks.push(Block::PageBreak);
+            blocks.push(Block::PageBreak);
         }
-        line.blocks
+        blocks
     }
 
     /// Reads the content of a paragraph.
@@ -1041,7 +1193,36 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                     }
                     replace(shown.par.runs, line);
                 }
-                "a" | "ruby" | "ruby-base" | "meta" | "meta-field" => self.inline(node, base, line),
+                // The reading of a word goes after it.
+                "ruby-text" => {
+                    if node.text().is_some_and(|text| !text.trim().is_empty()) {
+                        line.par
+                            .runs
+                            .push(Run::Text(" (".to_string(), base.clone()));
+                        self.inline(node, base, line);
+                        line.par.runs.push(Run::Text(")".to_string(), base.clone()));
+                    }
+                }
+                "note" => {
+                    let label = child(node, "note-citation").and_then(|n| n.text());
+                    let label = label.unwrap_or("").trim();
+                    let label = match label.parse() {
+                        Ok(number) => formula::raised(number),
+                        Err(_) => label.to_string(),
+                    };
+                    let body = child(node, "note-body");
+                    let mut blocks = body.map_or(Vec::new(), |n| self.nested(n));
+                    line.par.runs.push(Run::Text(label.clone(), base.clone()));
+                    if let Some(Block::Par(par)) = blocks.first_mut() {
+                        let label = format!("{label} ");
+                        par.runs.insert(0, Run::Text(label, par.mark.clone()));
+                    }
+                    self.new_notes.append(&mut blocks);
+                }
+                "hidden-text" if attr(node, "is-hidden") == Some("true") => {}
+                // Comments, code and deleted texts are not shown.
+                "script" | "annotation" | "annotation-end" | "tracked-changes" | "number"
+                | "event-listeners" => {}
                 "s" => {
                     let count = number(attr(node, "c")).unwrap_or(1.0) as usize;
                     let count = count.min(500);
@@ -1074,34 +1255,16 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                         None => self.inline(node, base, line),
                     }
                 }
-                // Other fields keep the text they show.
-                "chapter" | "file-name" | "sequence" | "user-field-get" | "variable-get"
-                | "variable-set" | "text-input" | "drop-down" | "time" | "sender-company"
-                | "sender-firstname" | "sender-lastname" | "sender-street" | "sender-city"
-                | "sender-postal-code" | "sender-country" | "sender-email"
-                | "sender-phone-work" | "expression" | "description" | "keywords"
-                | "bookmark-ref" | "conditional-text" => self.inline(node, base, line),
-                _ => self.drawing(node, line),
+                _ if is_drawing(node) => self.drawing(node, line),
+                // Links and other fields keep the text they show.
+                _ => self.inline(node, base, line),
             }
         }
     }
 
     /// Reads a drawing, and adds it to the page or to the paragraph.
     fn drawing(&mut self, node: Node, line: &mut Inline) {
-        if !matches!(
-            node.tag_name().name(),
-            "frame"
-                | "rect"
-                | "custom-shape"
-                | "ellipse"
-                | "circle"
-                | "line"
-                | "polygon"
-                | "polyline"
-                | "path"
-                | "g"
-                | "a"
-        ) {
+        if !is_drawing(node) && !is(node, "a") {
             return;
         }
         if is(node, "a") {
@@ -1115,6 +1278,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         self.shapes(node, &mut shapes);
         self.shape_text = shape_text;
         describe(&mut shapes, alt_of(node));
+        line.keep_notes(&mut shapes);
         if attr(node, "name").is_some_and(|n| n.contains("PowerPlusWaterMarkObject")) {
             let text: String = shapes.iter().map(|s| plain(&s.text)).collect();
             if !text.trim().is_empty() {
@@ -1125,11 +1289,32 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         let style = self.props("graphic", attr(node, "style-name"));
         let get = |key: &str| style.get(key).map(String::as_str);
         let anchor = attr(node, "anchor-type").unwrap_or("paragraph");
-        if anchor == "as-char" {
-            for mut shape in shapes {
-                (shape.x, shape.y) = (0.0, 0.0);
-                line.push_shape(shape);
+        if let ("as-char", [shape], true) = (anchor, &shapes[..], child(node, "object").is_some()) {
+            // A formula is a part of the text.
+            if let [Block::Par(par)] = &shape.text[..] {
+                line.par.runs.extend(par.runs.iter().cloned());
+                return;
             }
+        }
+        if anchor == "as-char" {
+            // A group starts at its own corner.
+            let least =
+                |side: fn(&Placed) -> f64| shapes.iter().map(side).fold(f64::INFINITY, f64::min);
+            let (left, top) = (least(|s| s.x), least(|s| s.y));
+            let most = |side: fn(&Placed) -> f64| {
+                shapes.iter().map(side).fold(f64::NEG_INFINITY, f64::max)
+            };
+            let size = (
+                most(|s| s.x + s.width) - left,
+                most(|s| s.y + s.height) - top,
+            );
+            for shape in &mut shapes {
+                shape.x -= left + self.cell_left;
+                shape.y -= top;
+            }
+            let [_, right, _, left] = self.page.margins;
+            let free = self.in_body.then_some(self.page.width - left - right);
+            line.push_shapes(shapes, size, free);
             return;
         }
         let page = self.page.clone();
@@ -1147,7 +1332,8 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             "page" => (0.0, page.width),
             "page-start-margin" => (0.0, left),
             "page-end-margin" => (page.width - right, right),
-            _ => (left, page.width - left - right),
+            "page-content" => (left, page.width - left - right),
+            _ => (left + self.cell_left, page.width - left - right),
         };
         let fixed = v_rel.starts_with("page") || anchor == "page";
         let (v_start, v_length) = match v_rel {
@@ -1225,6 +1411,11 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             rotation = -angle.to_degrees();
         }
 
+        let area = (x, y, width, height);
+        if let Some(object) = child(node, "object").filter(|_| is(node, "frame")) {
+            self.object(object, area, out);
+            return;
+        }
         let shape = match node.tag_name().name() {
             "frame" => {
                 let target = node
@@ -1238,13 +1429,28 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 match target {
                     Some(target) => {
                         let target = target.trim_start_matches("./");
-                        let Some(file) = self.images.add(self.package, target) else {
+                        let replaces = target.starts_with("ObjectReplacements/");
+                        let file = if replaces {
+                            self.images.add_replacement(self.package, target)
+                        } else {
+                            self.images.add(self.package, target)
+                        };
+                        let Some(file) = file else {
+                            if replaces {
+                                out.push(left_out(NO_IMAGE, area));
+                            }
                             return;
                         };
                         whole_image(file, width, height)
                     }
                     None if text_box.is_some() => Shape::Rect,
-                    None => return,
+                    None => match child(node, "table") {
+                        Some(_) => Shape::Rect,
+                        None => {
+                            out.push(left_out("an embedded object is left out", area));
+                            return;
+                        }
+                    },
                 }
             }
             "rect" => match own("corner-radius") {
@@ -1252,8 +1458,22 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 _ => Shape::Rect,
             },
             "ellipse" | "circle" => Shape::Ellipse,
-            "custom-shape" => custom_shape(node, width.min(height)),
-            "line" => {
+            "custom-shape" => custom_shape(node, width, height),
+            "caption" => Shape::Rect,
+            "regular-polygon" => {
+                let count = number(attr(node, "corners"))
+                    .unwrap_or(4.0)
+                    .clamp(3.0, 100.0);
+                let point = |i: usize| {
+                    let (sin, cos) = (i as f64 / count * std::f64::consts::TAU).sin_cos();
+                    (0.5 + sin / 2.0, 0.5 - cos / 2.0)
+                };
+                let mut path = vec![Segment::Move(point(0))];
+                path.extend((1..count as usize).map(|i| Segment::Line(point(i))));
+                path.push(Segment::Close);
+                Shape::Path(path)
+            }
+            "line" | "connector" | "measure" => {
                 let [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map(|k| own(k).unwrap_or(0.0));
                 (x, y) = (x1.min(x2), y1.min(y2));
                 (width, height) = ((x2 - x1).abs(), (y2 - y1).abs());
@@ -1270,7 +1490,15 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             "path" => attr(node, "d")
                 .and_then(|d| outline(d, attr(node, "viewBox")))
                 .unwrap_or(Shape::Rect),
-            _ => return,
+            name => {
+                let note = match name {
+                    "control" => "a form control is left out",
+                    "scene" => "a 3D drawing is left out",
+                    _ => "a drawing is left out",
+                };
+                out.push(left_out(note, area));
+                return;
+            }
         };
         let mut placed = Placed::new(shape, x, y, width, height);
         describe(std::slice::from_mut(&mut placed), alt_of(node));
@@ -1314,7 +1542,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         let drawn = |b: &Block| matches!(b, Block::Par(p) if !p.runs.is_empty());
         if text
             .iter()
-            .any(|b| drawn(b) || matches!(b, Block::Table(_) | Block::Placed(_)))
+            .any(|b| drawn(b) || matches!(b, Block::Table(_)))
         {
             placed.text = text;
         }
@@ -1323,21 +1551,100 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         }
     }
 
+    /// Chart, formula or document held by the file, each in its own folder.
+    fn object(&mut self, node: Node, area: (f64, f64, f64, f64), out: &mut Vec<Placed>) {
+        let folder = attr(node, "href").unwrap_or("");
+        let folder = folder.trim_start_matches("./").trim_end_matches('/');
+        let xml = if folder.is_empty() || folder.len() > MAX_NAME {
+            None
+        } else {
+            self.package.text(&format!("{folder}/content.xml"))
+        };
+        let doc = xml.as_ref().and_then(|xml| self.package.parse(xml).ok());
+        // A formula can be written in the text itself.
+        let math = doc.as_ref().map(Document::root_element);
+        let math = math.or_else(|| node.first_element_child());
+        if let Some(math) = math.filter(|n| is(*n, "math")) {
+            let (text, changed) = formula::text(math);
+            let (style, par) = self.style("paragraph", "Standard");
+            let mut runs = vec![Run::Text(text, style.clone())];
+            if changed {
+                runs.push(Run::Note(
+                    "a formula is written on one line: check it".to_string(),
+                ));
+            }
+            let mut placed = Placed::new(Shape::Rect, area.0, area.1, area.2, area.3);
+            placed.valign = "horizon";
+            placed.text = vec![Block::Par(Par {
+                mark: style,
+                style: ParStyle {
+                    above: None,
+                    below: None,
+                    ..par
+                },
+                runs,
+                ..Default::default()
+            })];
+            out.push(placed);
+            return;
+        }
+        let read = doc.as_ref().and_then(chart::read_odf);
+        if let Some(Ok(chart)) = &read {
+            let svg = chart.svg((area.2, area.3), &self.lang);
+            match self.images.add_chart(svg) {
+                Some(file) => {
+                    out.push(chart_image(chart, file, area));
+                    out.extend(chart.note.as_ref().map(|note| left_out(note, area)));
+                }
+                None => out.push(left_out(chart::TOO_MANY, area)),
+            }
+            return;
+        }
+        // The image that shows the object, unless only LibreOffice reads it.
+        let images = node.parent().into_iter().flat_map(|n| n.children());
+        let mut images = images.filter(|n| is(*n, "image"));
+        let file = images.find_map(|n| {
+            let path = attr(n, "href")?.trim_start_matches("./");
+            self.images.add_replacement(self.package, path)
+        });
+        let (x, y, width, height) = area;
+        out.push(match (file, read) {
+            (Some(file), _) => Placed::new(whole_image(file, width, height), x, y, width, height),
+            (None, Some(Err(kind))) => left_out(&chart::undrawn(&kind), area),
+            _ => left_out(NO_IMAGE, area),
+        });
+    }
+
     fn blocks_in_shape(&mut self, node: Node) -> Vec<Block> {
+        if is(node, "text-box") {
+            return self.nested(node);
+        }
         let content = node.children().filter(|n| {
             matches!(
                 n.tag_name().name(),
-                "p" | "h" | "list" | "table" | "section"
+                "p" | "h" | "list" | "table" | "section" | "numbered-paragraph"
             )
         });
         content.flat_map(|n| self.unbroken(n)).collect()
     }
 
-    /// Content of a shape or a cell, which cannot change page.
+    fn nested(&mut self, node: Node) -> Vec<Block> {
+        let content = node.children().filter(Node::is_element);
+        content.flat_map(|n| self.unbroken(n)).collect()
+    }
+
+    /// Content of a shape or a cell, which cannot change page. What is at a fixed
+    /// place of the page is kept apart.
     fn unbroken(&mut self, node: Node) -> Vec<Block> {
-        let mut blocks = self.block(node);
-        blocks.retain(|b| !matches!(b, Block::PageBreak | Block::SoftBreak));
-        blocks
+        let mut inside = Vec::new();
+        for block in self.block(node) {
+            match block {
+                Block::PageBreak | Block::SoftBreak => {}
+                Block::Placed(_) => self.fixed.push(block),
+                block => inside.push(block),
+            }
+        }
+        inside
     }
 
     fn table(&mut self, node: Node) -> Table {
@@ -1365,21 +1672,28 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 .get("background-color")
                 .and_then(|v| hex(v));
             let mut line = Vec::new();
+            let (mut column, mut left, outer) = (0usize, 0.0, self.cell_left);
             for cell in row.children().filter(|n| is(*n, "table-cell")) {
                 let style = self.props("table-cell", attr(cell, "style-name"));
+                let span = number(attr(cell, "number-columns-spanned"))
+                    .map_or(1, |v| v as usize)
+                    .max(1);
+                self.cell_left = outer + left;
+                let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
+                left += own.sum::<f64>();
+                column = column.saturating_add(span);
                 line.push(Cell {
-                    blocks: cell.children().flat_map(|n| self.unbroken(n)).collect(),
+                    blocks: self.nested(cell),
                     fill: style
                         .get("background-color")
                         .and_then(|v| hex(v))
                         .or_else(|| row_fill.clone()),
                     strokes: ["top", "right", "bottom", "left"].map(|s| side_border(&style, s)),
                     valign: valign(style.get("vertical-align").map(String::as_str)),
-                    span: number(attr(cell, "number-columns-spanned"))
-                        .map_or(1, |v| v as usize)
-                        .max(1),
+                    span,
                 });
             }
+            self.cell_left = outer;
             table.rows.push(line);
         }
         self.images.check_table(&mut table);
@@ -1425,6 +1739,9 @@ fn owner<'a, 'i>(node: Node<'a, 'i>) -> Option<Node<'a, 'i>> {
 
 /// Adds text; line ends and repeated spaces of the file count as one space.
 fn add_text(par: &mut Par, text: &str, style: &TextStyle) {
+    if style.hidden == Some(true) {
+        return;
+    }
     let mut space = match par.runs.last() {
         None | Some(Run::Break) => true,
         Some(Run::Text(t, _)) => t.ends_with(' '),
@@ -1438,10 +1755,23 @@ fn add_text(par: &mut Par, text: &str, style: &TextStyle) {
         }
         space = blank;
     }
-    if !out.is_empty() {
-        par.runs.push(Run::Text(out, style.clone()));
+    if out.is_empty() {
+        return;
     }
+    let mut style = style.clone();
+    // The characters of the fonts of symbols become usual ones.
+    if let Some((text, unknown)) = symbols(&out, style.font.as_deref()) {
+        if unknown > 0 {
+            let font = style.font.as_deref().unwrap_or("of symbols");
+            par.runs.push(Run::Note(format!(
+                "a symbol of the font {font} is not known: it is left out"
+            )));
+        }
+        (out, style.font) = (text, None);
+    }
+    par.runs.push(Run::Text(out, style));
 }
+
 /// `#rrggbb`, with its opacity when it is not full.
 fn translucent(color: String, opacity: f64) -> String {
     if opacity >= 1.0 {
@@ -1500,20 +1830,50 @@ fn transform(value: &str) -> Option<(f64, f64, f64)> {
     Some((angle, offset.next()?, offset.next().unwrap_or(0.0)))
 }
 
-fn custom_shape(node: Node, side: f64) -> Shape {
-    let mut shape = geometry(node, side);
+fn custom_shape(node: Node, width: f64, height: f64) -> Shape {
+    let mut shape = geometry(node, width, height);
     let mirrored =
         |axis: &str| child(node, "enhanced-geometry").and_then(|n| attr(n, axis)) == Some("true");
     shape.flip(mirrored("mirror-horizontal"), mirrored("mirror-vertical"));
     shape
 }
 
-fn geometry(node: Node, side: f64) -> Shape {
+fn geometry(node: Node, width: f64, height: f64) -> Shape {
     let Some(geometry) = child(node, "enhanced-geometry") else {
         return Shape::Rect;
     };
     let kind = attr(geometry, "type").unwrap_or("");
-    known_shape(kind.trim_start_matches("ooxml-"), side).unwrap_or_else(|| {
+    let known = match kind.strip_prefix("ooxml-") {
+        // Its handles are those of Word, in the same order.
+        Some(name) => {
+            let handles: Vec<f64> = attr(geometry, "modifiers")
+                .unwrap_or("")
+                .split_whitespace()
+                .take(8)
+                .map(|v| number(Some(v)).unwrap_or(0.0) / 100_000.0)
+                .collect();
+            let handle = |key: &str| {
+                let place = key.strip_prefix("adj")?.parse().unwrap_or(1usize);
+                handles.get(place.checked_sub(1)?).copied()
+            };
+            preset::outline(name, handle, width, height)
+        }
+        None => {
+            let name = match kind {
+                "right-arrow" => "rightArrow",
+                "left-arrow" => "leftArrow",
+                "up-arrow" => "upArrow",
+                "down-arrow" => "downArrow",
+                "left-right-arrow" => "leftRightArrow",
+                "up-down-arrow" => "upDownArrow",
+                name => name,
+            };
+            preset::outline(name, |_| None, width, height)
+        }
+    };
+    let side = width.min(height);
+    let known = known.or_else(|| known_shape(kind.trim_start_matches("ooxml-"), side));
+    known.unwrap_or_else(|| {
         // Shapes that come from Word give their size apart.
         let size = attr(geometry, "sub-view-size").map(|v| {
             let size: Vec<&str> = v.split_whitespace().take(2).collect();

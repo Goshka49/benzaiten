@@ -25,6 +25,8 @@ pub struct TextStyle {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub caps: Option<bool>,
+    /// Not shown, whatever its text.
+    pub hidden: Option<bool>,
 }
 
 impl TextStyle {
@@ -42,6 +44,7 @@ impl TextStyle {
         set(&mut self.italic, &over.italic);
         set(&mut self.underline, &over.underline);
         set(&mut self.caps, &over.caps);
+        set(&mut self.hidden, &over.hidden);
     }
 }
 
@@ -148,6 +151,8 @@ pub enum Run {
     Break,
     /// Element placed relative to the paragraph.
     Placed(Placed),
+    /// Told to the user when this place of the model is kept.
+    Note(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -157,6 +162,16 @@ pub struct Par {
     /// Style of the paragraph mark, which gives the height of an empty line.
     pub mark: TextStyle,
     pub runs: Vec<Run>,
+    /// Place in a list, whose bullet or number is not written with the text.
+    pub item: Option<Item>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Item {
+    pub list: String,
+    /// Tells apart the lists with the same look, which start again from 1.
+    pub start: usize,
+    pub level: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -403,6 +418,29 @@ impl Table {
             });
         }
         dropped
+    }
+}
+
+/// Runs `action` on every paragraph, including those of tables and text boxes.
+pub(super) fn each_par(blocks: &mut [Block], action: &mut dyn FnMut(&mut Par)) {
+    for block in blocks {
+        match block {
+            Block::Par(par) => {
+                action(par);
+                for run in &mut par.runs {
+                    if let Run::Placed(placed) = run {
+                        each_par(&mut placed.text, action);
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for cell in table.rows.iter_mut().flatten() {
+                    each_par(&mut cell.blocks, action);
+                }
+            }
+            Block::Placed(placed) => each_par(&mut placed.text, action),
+            _ => {}
+        }
     }
 }
 
