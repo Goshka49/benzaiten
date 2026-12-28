@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- Formulas can define commands (`\newcommand`, `\def`, `\DeclareMathOperator`), also in
+  the `math.macros` setting. `\label`, `\ref` and `\eqref` number formulas and refer to
+  them.
+- Images, covers, last pages and backgrounds that are PDF files are accepted with
+  `--pdf-standard`. Their pages are drawn again, and their text can no longer be selected.
+- `--new-template --from` draws the charts of Word and LibreOffice models, and keeps
+  their SmartArt diagrams.
+
+### Changed
+
+- Large documents convert up to 4 times faster, with up to 5 times less memory, above
+  all those with many tables.
+
+### Fixed
+
+- Import from Word and LibreOffice: texts that were lost (fields, old text boxes,
+  formulas, footnotes, nested content) are kept, and a note names what cannot be taken
+  over. The lists of the cover and of the last page keep their bullets and numbers.
+
 ## 0.4.0
 
 ### Added

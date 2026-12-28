@@ -196,13 +196,15 @@ pub fn is_alone(probe: &str) -> bool {
                     callee = access.children().next();
                 }
                 let name = callee.map_or("", |callee| callee.leaf_text());
-                // A formula on its own line can have a number.
+                // A formula on its own line can have a number, and any one can refer
+                // to others.
                 let named = node.children().flat_map(|args| args.children());
                 let numbered = name == "md2pdf-math"
                     && named.filter(|arg| arg.kind() == Named).any(|arg| {
-                        arg.children()
-                            .last()
-                            .is_some_and(|v| v.leaf_text() == "true")
+                        let is = |child: Option<&SyntaxNode>, text| {
+                            child.is_some_and(|child| child.leaf_text() == text)
+                        };
+                        is(arg.children().last(), "true") || is(arg.children().next(), "refs")
                     });
                 // `(a * b).to-absolute()`
                 let value = callee.is_some_and(|callee| callee.kind() == Parenthesized);
@@ -411,6 +413,7 @@ mod tests {
             "#[#metadata(none)<a>]",
             "#figure([], caption: [a])",
             "#md2pdf-math(block: true, \"x\", \"x\");",
+            "#md2pdf-math(block: false, refs: (\"a\", ), links: false, \"x\", \"x\");",
             "#list([a #cite(<b>)])",
             "#context 1",
             "#heading[a]",

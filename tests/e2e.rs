@@ -1064,11 +1064,7 @@ fn blocks_measured_alone_give_the_same_pdf() {
         let output = dir.path().join("out.pdf");
         let path = dir.path().join("style.typ");
         std::fs::write(&path, style).unwrap();
-        let mut args = test_args(
-            &input,
-            &output,
-            Some(&path).filter(|_| !style.is_empty()).map(|p| &**p),
-        );
+        let mut args = test_args(&input, &output, (!style.is_empty()).then_some(&*path));
         args.template = Some(template.to_string());
         let source = prepare(&args).unwrap().source;
         run(args).unwrap();
