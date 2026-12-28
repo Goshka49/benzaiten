@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Icon for Windows and Linux. icon-macos.svg is the same one, with the margin of macOS. -->
+  <rect x="16" y="16" width="992" height="992" rx="216" fill="#1f5fa8"/>
+  <!-- Page, with its folded corner -->
+  <path fill="#fff" d="M276 104h324l204 204v560a56 56 0 0 1-56 56H276a56 56 0 0 1-56-56V160a56 56 0 0 1 56-56z"/>
+  <path fill="#a9c8ea" d="M600 104l204 204H656a56 56 0 0 1-56-56z"/>
+  <!-- An M whose middle goes down as an arrow -->
+  <g fill="none" stroke="#1f5fa8" stroke-width="88" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M320 600V380l192 184 192-184v220"/>
+    <path d="M512 564v240M404 708l108 108 108-108"/>
+  </g>
+</svg>

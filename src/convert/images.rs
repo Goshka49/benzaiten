@@ -3,6 +3,7 @@
 use std::io::Read;
 
 use super::*;
+use crate::access::target;
 use crate::watch;
 
 impl<'e> TypstWriter<'_, 'e> {
@@ -167,9 +168,11 @@ impl<'e> TypstWriter<'_, 'e> {
         let (shown, warning) = match problem {
             Problem::Local(problem) => {
                 let hint = if problem == OUTSIDE {
-                    " (to accept it, add --allow with its folder)"
+                    let path = target(&self.opts.base_dir.join(decode(&image.dest)));
+                    let folder = path.parent().unwrap_or(&path).display();
+                    format!(" (to accept it, add --allow \"{folder}\")")
                 } else {
-                    ""
+                    String::new()
                 };
                 let text = format!("{problem}: {dest}");
                 (text.clone(), format!("{text}{hint}"))

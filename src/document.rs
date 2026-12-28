@@ -12,7 +12,7 @@ use crate::standards::Standards;
 use crate::template::{self, Template};
 use crate::{
     attachments, bibliography, choices, compile, layout, lists, math, mermaid, refs, remote, shown,
-    storage, Args,
+    storage, Options,
 };
 
 use anyhow::{bail, Context, Result};
@@ -273,8 +273,8 @@ pub struct Document {
 
 impl Document {
     /// Document made of one input, or of several ones as `--merge` does.
-    pub fn new(args: &Args, inputs: &[Input]) -> Result<Self> {
-        build(args, inputs)
+    pub fn new(options: &Options, inputs: &[Input]) -> Result<Self> {
+        build(options, inputs)
     }
 }
 
@@ -320,13 +320,13 @@ const ALLOW: &str = "allow";
 
 /// Folders allowed by the command line, then by the settings of the user.
 fn allowed_folders(
-    args: &Args,
+    options: &Options,
     user_config: &mut Metadata,
     user_dir: &Path,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<PathBuf>> {
     let mut folders = Vec::new();
-    for folder in &args.allow {
+    for folder in &options.allow {
         if !folder.is_dir() {
             bail!("--allow: folder not found: {}", folder.display());
         }
@@ -461,7 +461,7 @@ fn template_reads_document(template: &Template) -> bool {
 
 /// Reads the Markdown, its settings and its template, measures its blocks and
 /// produces the Typst source. Several inputs become the chapters of one document.
-pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
+fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     let [input, others @ ..] = inputs else {
         bail!("missing input file");
     };
@@ -481,7 +481,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
         .iter()
         .map(|input| Following::read(input, &mut warnings))
         .collect::<Result<Vec<_>>>()?;
-    let allowed = allowed_folders(args, &mut user_config, &user_dir, &mut warnings)?;
+    let allowed = allowed_folders(options, &mut user_config, &user_dir, &mut warnings)?;
     let open = |folder: &Path| {
         let mut access = Access::new(folder);
         allowed.iter().for_each(|f| access.allow_folder(f));
@@ -489,7 +489,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
     };
     let (mut config, config_dir) = load_config(&base_dir, open)?;
     // Only the user can let the documents use the network.
-    let remote = remote::Options::read(args, &mut user_config, &mut warnings);
+    let remote = remote::Options::read(options.remote_images, &mut user_config, &mut warnings);
     for source in [&mut meta, &mut config] {
         if source.remove(remote::KEY).is_some() {
             warnings.push(format!(
@@ -515,7 +515,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
         Source {
             place: config_dir.join(CONFIG_FILE).display().to_string(),
             // Shared settings can be meant for another template.
-            own: args.template.is_none() && !has_template(&meta),
+            own: options.template.is_none() && !has_template(&meta),
             settings: config.clone(),
         },
         Source {
@@ -530,7 +530,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
     // Precedence: command line, document, settings of the folder, settings of
     // the user, template. A path is relative to the place where it is written.
     let mut template = match (
-        &args.template,
+        &options.template,
         meta.text("template"),
         config.text("template"),
         user_config.text("template"),
@@ -590,11 +590,11 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
     pages::resolve_paths(&mut settings, &place, &mut access).context(template::SETTINGS)?;
     let mut meta_warnings = warnings;
     let optional = choices::apply(&mut meta, settings, &mut meta_warnings);
-    if args.toc || args.no_toc {
-        meta.set("toc", Value::Bool(args.toc));
+    if let Some(toc) = options.toc {
+        meta.set("toc", Value::Bool(toc));
     }
     // The language drives hyphenation and every text generated in the PDF.
-    if let Some(lang) = &args.lang {
+    if let Some(lang) = &options.lang {
         let lang = ("lang".to_string(), Value::Text(lang.clone()));
         meta.set("lang", lang.1.clone());
         sources.push(Source {
@@ -612,7 +612,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
     };
     meta.set("lang", Value::Text(lang.clone()));
     settings::check(&sources, &meta, &template, &access, &mut meta_warnings)?;
-    let style = match &args.style {
+    let style = match &options.style {
         Some(path) => Some(
             std::fs::read_to_string(path)
                 .with_context(|| format!("cannot read style {}", path.display()))?,
@@ -673,7 +673,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
         meta.set("title", Value::Text(title.clone()));
     }
     let title = opening.heading.as_deref();
-    let standards = Standards::read(&args.pdf_standard, &meta, title, &mut meta_warnings)?;
+    let standards = Standards::read(&options.pdf_standards, &meta, title, &mut meta_warnings)?;
     let attached = attachments::list(&meta);
     let head = properties(&meta, title)
         + &attachments::head(&meta)
@@ -744,7 +744,7 @@ pub fn build(args: &Args, inputs: &[Input]) -> Result<Document> {
     let (alone, linked): (Vec<usize>, Vec<usize>) =
         (0..probes.len()).partition(|&i| !reads_document && layout::is_alone(&probes[i]));
     if !alone.is_empty() {
-        if args.watch {
+        if options.repeated {
             measure(&mut layouts, &alone, "", Use::Blocks);
         } else {
             // Typst keeps all that it lays out: a few blocks at a time.

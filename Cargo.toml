@@ -1,18 +1,40 @@
+[workspace]
+members = ["app"]
+# The application needs the web view of the system: only when it is asked for.
+default-members = ["."]
+
+# The version of the command and of the application.
+[workspace.package]
+version = "0.5.0"
+
 [package]
 name = "md2pdf"
-version = "0.5.0"
+version.workspace = true
 edition = "2021"
 description = "Markdown to PDF converter with an embedded Typst engine"
 license = "MIT"
 repository = "https://github.com/Goshka49/md2pdf"
 
+[features]
+default = ["cli"]
+# The command line, which a program that uses the library does not need.
+cli = ["dep:clap", "dep:clap_complete"]
+# Images of the pages, for an interface that shows them.
+preview = ["dep:typst-render"]
+
+[[bin]]
+name = "md2pdf"
+path = "src/main.rs"
+required-features = ["cli"]
+
 [dependencies]
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive"], optional = true }
 pulldown-cmark = "0.13"
 typst = "0.15"
 typst-layout = "0.15"
 typst-pdf = "0.15"
+typst-render = { version = "0.15", optional = true }
 # PDF files drawn again for the PDF standards, with the fonts that every reader
 # has: the same versions as Typst, and no other code.
 hayro-svg = { version = "0.7", default-features = false }
@@ -36,7 +58,7 @@ ttf-parser = "0.25"
 flate2 = "1.1"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 merman = { version = "0.13.1", features = ["parity-svg"] }
-clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
+clap_complete = { version = "4.6.12", features = ["unstable-dynamic"], optional = true }
 # Remote images. TLS uses `ring`, which builds for all the targets with Zig. The
 # modules of ureq that choose the address to connect to can change in any minor
 # version.

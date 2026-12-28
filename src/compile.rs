@@ -15,7 +15,7 @@ use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
 use typst::{compile, Library, LibraryExt, World, WorldExt};
 use typst_kit::fonts::{embedded, scan, system, FontSource, FontStore};
-use typst_layout::PagedDocument;
+pub use typst_layout::PagedDocument;
 use typst_pdf::pdf;
 
 use crate::access::{Access, Refusal};

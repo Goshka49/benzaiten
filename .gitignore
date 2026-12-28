@@ -2,3 +2,5 @@
 /.superpowers
 /dist
 /result
+# Written by the build of the application.
+/app/gen

@@ -1,0 +1,80 @@
+//! Desktop application of md2pdf. The interface is in `ui/`, the engine in the
+//! `md2pdf` library.
+
+// No terminal next to the window on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod pages;
+mod worker;
+
+use std::path::PathBuf;
+
+use commands::Session;
+use serde_json::json;
+use tauri::{DragDropEvent, Emitter, Manager, UriSchemeResponder, WindowEvent};
+use worker::Worker;
+
+fn main() {
+    // Before anything that needs a screen: the checks of a release use it.
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    if first.as_ref().is_some_and(|arg| arg == "--version") {
+        println!("md2pdf-app {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    // The macOS of the past gave options of its own.
+    let file = first
+        .filter(|arg| !arg.to_string_lossy().starts_with('-'))
+        .and_then(|arg| std::path::absolute(PathBuf::from(arg)).ok());
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Session::new(file))
+        .setup(|app| {
+            let handle = app.handle().clone();
+            // Without a window, there is nobody to tell.
+            app.manage(Worker::start(move |event| {
+                let _ = handle.emit("preview", event);
+            })?);
+            Ok(())
+        })
+        .register_asynchronous_uri_scheme_protocol("page", |context, request, responder| {
+            let app = context.app_handle().clone();
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let responder: UriSchemeResponder = responder;
+                responder.respond(pages::answer(&app.state::<Worker>(), &path));
+            });
+        })
+        .on_window_event(|window, event| {
+            let WindowEvent::DragDrop(event) = event else {
+                return;
+            };
+            let (state, paths) = match event {
+                DragDropEvent::Enter { paths, .. } => ("over", paths.as_slice()),
+                DragDropEvent::Drop { paths, .. } => ("drop", paths.as_slice()),
+                DragDropEvent::Leave => ("leave", [].as_slice()),
+                _ => return,
+            };
+            let _ = window.emit("drop", json!({ "state": state, "paths": paths }));
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::start,
+            commands::templates,
+            commands::pick_document,
+            commands::pick_template,
+            commands::pick_folder,
+            commands::pick_output,
+            commands::preview,
+            commands::close_document,
+            commands::export_pdf,
+            commands::open_file,
+            commands::show_file,
+        ])
+        .run(tauri::generate_context!());
+    if let Err(err) = app {
+        eprintln!("error: {err}");
+        std::process::exit(1);
+    }
+}

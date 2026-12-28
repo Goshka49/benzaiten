@@ -1,0 +1,24 @@
+[package]
+name = "md2pdf-app"
+version.workspace = true
+edition = "2021"
+description = "Desktop application of md2pdf, the Markdown to PDF converter"
+license = "MIT"
+repository = "https://github.com/Goshka49/md2pdf"
+publish = false
+
+[dependencies]
+md2pdf = { path = "..", default-features = false, features = ["preview"] }
+anyhow = "1"
+percent-encoding = "2.3.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2.13.1"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dev-dependencies]
+tempfile = "3"

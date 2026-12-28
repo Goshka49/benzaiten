@@ -9,7 +9,8 @@ use clap_complete::engine::{CompletionCandidate, PathCompleter, ValueCompleter};
 use clap_complete::env::{CompleteEnv, Shells};
 use clap_complete::Shell;
 
-use crate::{template, Args};
+use crate::template::{self, Origin};
+use crate::Args;
 
 /// Variable set by the shell when it asks for candidates.
 const VARIABLE: &str = "MD2PDF_COMPLETE";
@@ -42,6 +43,12 @@ pub fn templates(current: &OsStr) -> Vec<CompletionCandidate> {
     template::available()
         .into_iter()
         .filter(|(name, _)| name.starts_with(&*text))
-        .map(|(name, origin)| CompletionCandidate::new(name).help(Some(origin.into())))
+        .map(|(name, origin)| {
+            let help = match origin {
+                Origin::BuiltIn => "built-in template",
+                Origin::Stored => "your template",
+            };
+            CompletionCandidate::new(name).help(Some(help.into()))
+        })
         .collect()
 }

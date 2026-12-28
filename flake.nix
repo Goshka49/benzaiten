@@ -28,6 +28,10 @@
           ./templates
           ./examples
           ./tests
+          # The application is not built, but Cargo reads all the workspace.
+          ./app/Cargo.toml
+          ./app/build.rs
+          ./app/src
         ];
       };
 
@@ -40,7 +44,7 @@
         }:
         rustPlatform.buildRustPackage {
           pname = "md2pdf";
-          inherit ((lib.importTOML ./Cargo.toml).package) version;
+          inherit ((lib.importTOML ./Cargo.toml).workspace.package) version;
           inherit src;
 
           cargoLock.lockFile = ./Cargo.lock;

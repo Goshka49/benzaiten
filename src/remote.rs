@@ -22,7 +22,6 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{http::Uri, Agent, Proxy};
 
 use crate::meta::{Metadata, Value};
-use crate::Args;
 
 /// Settings key, read in the storage folder only.
 pub const KEY: &str = "remote-images";
@@ -131,14 +130,11 @@ pub struct Checked {
 pub type Check = fn(&Bytes) -> Result<Checked, &'static str>;
 
 impl Options {
-    /// Reads the command line, then the settings of the user.
-    pub fn read(args: &Args, user_config: &mut Metadata, warnings: &mut Vec<String>) -> Self {
+    /// `asked` tells that the user wants the images of this document. Otherwise,
+    /// the settings of the user decide.
+    pub fn read(asked: bool, user_config: &mut Metadata, warnings: &mut Vec<String>) -> Self {
         let setting = read_setting(user_config.remove(KEY), warnings);
-        let accepted = if args.remote_images {
-            Accepted::All
-        } else {
-            setting
-        };
+        let accepted = if asked { Accepted::All } else { setting };
         Self {
             accepted,
             ..Self::default()

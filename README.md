@@ -20,10 +20,33 @@ binary, with no LaTeX and no browser to install.
   numbered figures and tables with references to them.
 - **Company documents**: PDF/A for archiving, PDF/UA for accessibility, attached files,
   citations with a list of sources.
+- **Desktop application**: open or drop a file, choose a template, see the pages,
+  export, without a terminal.
 - **Clean page breaks**: short tables are kept whole, long ones continue on the
   next page and repeat their header.
 
 ## Installation
+
+There are two programs, which give the same PDF: a [desktop application](#desktop-application)
+and the `md2pdf` command.
+
+### Desktop application
+
+From version 0.6.0 on, download the installer from the
+[releases page](https://github.com/Goshka49/md2pdf/releases):
+
+| Computer | Installer |
+| --- | --- |
+| Windows | `md2pdf-app-<version>-windows-x86_64.exe` |
+| Mac with an Apple chip (M1 and later) | `md2pdf-app-<version>-macos-arm64.dmg` |
+| Mac with an Intel chip | `md2pdf-app-<version>-macos-x86_64.dmg` |
+| Linux, Intel or AMD | `md2pdf-app-<version>-linux-x86_64.deb` or `.rpm` |
+| Linux, ARM | `md2pdf-app-<version>-linux-arm64.deb` or `.rpm` |
+
+The [guide of the application](docs/app.md) shows how to install and use it. Windows and
+macOS ask you to confirm the [first launch](docs/app.md#first-launch).
+
+### Command
 
 Download the archive for your computer from the
 [releases page](https://github.com/Goshka49/md2pdf/releases):
@@ -160,6 +183,7 @@ the standard output too. In Windows PowerShell, which can change the data sent t
 | Guide | Content |
 | --- | --- |
 | [Installation](docs/installation.md) | Blocked first run, Nix, source, shell completion. |
+| [Desktop application](docs/app.md) | Install, first launch, preview, export. |
 | [Markdown](docs/markdown.md) | Supported Markdown, images, tables, links, layout markers. |
 | [Formulas](docs/math.md) | LaTeX formulas, numbers, look. |
 | [Diagrams](docs/diagrams.md) | Mermaid diagrams, themes, size. |
@@ -180,6 +204,6 @@ the standard output too. In Windows PowerShell, which can change the data sent t
 md2pdf is released under the MIT license, see [`LICENSE`](LICENSE). The embedded
 IBM Plex Sans fonts are under the OFL, see
 [`templates/report/fonts/LICENSE.txt`](templates/report/fonts/LICENSE.txt). The
-release archives also carry the licenses of the embedded fonts. The commands of the
-formulas come from [MiTeX](https://github.com/mitex-rs/mitex), under the Apache 2.0
-license, see [`templates/math/LICENSE`](templates/math/LICENSE).
+release archives and the installers also carry the licenses of the embedded fonts. The
+commands of the formulas come from [MiTeX](https://github.com/mitex-rs/mitex), under
+the Apache 2.0 license, see [`templates/math/LICENSE`](templates/math/LICENSE).

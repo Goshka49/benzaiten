@@ -9,7 +9,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::access::{is_below, Access, Refusal};
 use crate::meta::{self, Metadata};
-use crate::{disk, storage};
+use crate::{disk, office, storage};
 
 /// Prefix of templates in the virtual file tree seen by Typst.
 const VIRTUAL_DIR: &str = "@templates";
@@ -346,8 +346,8 @@ pub fn is_path(spec: &str) -> bool {
     spec.contains(['/', '\\']) || spec.starts_with('.')
 }
 
-/// Where `--new-template` creates a template: the storage folder for a name.
-pub fn new_folder(spec: &Path) -> Result<PathBuf> {
+/// Where a new template goes: the storage folder for a name.
+fn new_folder(spec: &Path) -> Result<PathBuf> {
     match spec.to_str() {
         Some(name) if !is_path(name) => storage::place(Path::new(FOLDER).join(name))
             .context("no storage folder for this user: give a path, such as ./my-template"),
@@ -355,12 +355,42 @@ pub fn new_folder(spec: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Names that can be given to `--template`, sorted, and where they come from.
-/// A stored template hides the built-in one of the same name.
-pub fn available() -> Vec<(String, &'static str)> {
-    let mut found: BTreeMap<String, &str> = EMBEDDED
+/// Template that was just created.
+pub struct Created {
+    pub dir: PathBuf,
+    /// What could not be taken over from the office document.
+    pub notes: Vec<String>,
+}
+
+/// Creates a template to customize, by its name or at a path: the starter one, or
+/// one with the look of an office document.
+pub fn create(spec: &Path, from: Option<&Path>) -> Result<Created> {
+    let dir = new_folder(spec)?;
+    let notes = match from {
+        Some(file) => office::import(file, &dir)?,
+        None => {
+            Template::create(&dir)?;
+            Vec::new()
+        }
+    };
+    Ok(Created { dir, notes })
+}
+
+/// Where a template comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Shipped in the program: it can only be copied.
+    BuiltIn,
+    /// Folder of the user, in the storage folder.
+    Stored,
+}
+
+/// Names of the templates, sorted, and where they come from. A stored template
+/// hides the built-in one of the same name.
+pub fn available() -> Vec<(String, Origin)> {
+    let mut found: BTreeMap<String, Origin> = EMBEDDED
         .iter()
-        .map(|(name, _)| (name.to_string(), "built-in template"))
+        .map(|(name, _)| (name.to_string(), Origin::BuiltIn))
         .collect();
     let entries = storage::places(FOLDER)
         .filter_map(|dir| std::fs::read_dir(dir).ok())
@@ -371,7 +401,7 @@ pub fn available() -> Vec<(String, &'static str)> {
             continue;
         };
         if !is_path(&name) && is_template(&entry.path()) {
-            found.insert(name, "your template");
+            found.insert(name, Origin::Stored);
         }
     }
     found.into_iter().collect()
