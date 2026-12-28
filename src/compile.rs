@@ -24,7 +24,7 @@ use crate::document::Document;
 use crate::source::{self, Use};
 use crate::standards::{self, Standards};
 use crate::template::{embedded_fonts, Template};
-use crate::{remote, watch};
+use crate::{pdf_image, remote, watch};
 
 /// Fonts of the program and of the system. They are the same for all the
 /// documents, and searching the system takes time: this is done once.
@@ -323,8 +323,27 @@ impl Compiler {
 
     /// PDF of a document given by `compile`.
     pub fn pdf(&self, doc: &PagedDocument) -> Result<Vec<u8>> {
-        pdf(doc, &self.standards.options())
-            .map_err(|diags| anyhow!("PDF generation failed:\n{}", self.join(&diags)))
+        let failure = |diags: &[_]| anyhow!("PDF generation failed:\n{}", self.join(diags));
+        // A standard refuses the PDF files that the document shows.
+        let redrawn = if self.standards.is_set() {
+            pdf_image::redraw(doc, &|data| self.name_of(data)).map_err(|diags| failure(&diags))?
+        } else {
+            None
+        };
+        let doc = redrawn.as_ref().unwrap_or(doc);
+        pdf(doc, &self.standards.options()).map_err(|diags| failure(&diags))
+    }
+
+    /// Name of the file of the disk that was read and has this content.
+    fn name_of(&self, content: &[u8]) -> Option<String> {
+        let used = self.world.used.lock().unwrap_or_else(|e| e.into_inner());
+        let is_it = |path: &&PathBuf| {
+            let length = path.metadata().map(|info| info.len());
+            length.is_ok_and(|length| length == content.len() as u64)
+                && disk::read(path).is_ok_and(|data| data == content)
+        };
+        let name = used.iter().find(is_it)?.file_name()?;
+        Some(name.to_string_lossy().into_owned())
     }
 
     /// Joins diagnostics into a multi-line message.
