@@ -51,6 +51,8 @@ pub enum Kind {
     Columns,
     /// Entries of the revision history.
     Rows,
+    /// LaTeX commands, by name.
+    Macros,
     /// Group whose keys are all known.
     Group(Keys),
     /// The same, or `false`.
@@ -637,6 +639,24 @@ fn check_value<'a>(
             }
             return;
         }
+        (Macros, Value::Map(map)) => {
+            for (name, body) in map.iter().filter(|(_, body)| *body != Value::Null) {
+                let problem = match body {
+                    Value::Text(body) => math::macro_problem(name, body),
+                    _ => Some("expected LaTeX, as a text".to_string()),
+                };
+                if let Some(problem) = problem {
+                    path.push(name.clone());
+                    found.push(Problem {
+                        path: path.clone(),
+                        value: body,
+                        what: What::Wrong(format!("is not a macro: {problem}")),
+                    });
+                    path.pop();
+                }
+            }
+            return;
+        }
         (Columns, Value::Map(map)) if map.iter().any(|(key, _)| key == "field") => {
             return check_group(map, COLUMN, path, found);
         }
@@ -714,7 +734,7 @@ fn accepts(kind: Kind, value: &Value) -> bool {
             Size => matches!(unit(text), Some("" | "pt" | "mm" | "cm" | "in" | "em")),
             Space => unit(text).is_some(),
             Side | Margins => unit(text).is_some_and(|unit| unit != "fr"),
-            Texts | Rows | Group(_) | OrFalse(_) | OrFlag(_) | OrText(_) => false,
+            Texts | Rows | Macros | Group(_) | OrFalse(_) | OrFlag(_) | OrText(_) => false,
         };
     }
     let is_text = |value: &Value| matches!(value, Value::Text(_) | Value::Null);
@@ -763,6 +783,7 @@ fn expected_of(kind: Kind) -> String {
             "is not a column (expected the name of a field, or a group with a `field`)".to_string()
         }
         Rows => "is not a list of revisions such as { version: 1.0, date: 2026-01-31 }".to_string(),
+        Macros => "is not a group of macros such as { R: '\\mathbb{R}' }".to_string(),
         Group(keys) => {
             let keys: Vec<&str> = keys.iter().map(|(name, _)| *name).collect();
             format!(

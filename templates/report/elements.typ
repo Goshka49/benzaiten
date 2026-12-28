@@ -133,51 +133,54 @@
   (alert: alert, details: details, kbd: kbd)
 }
 
-// References to headings, figures, tables and equations. `meta` holds `lang` and
-// `labels`.
-//
 // A target is known by its name: the label of a heading, or the one of an anchor.
 // The marks `<name-from>` and `<name-to>` are then around the element.
+#let numbered(it) = {
+  it.numbering != none and (it.func() != figure or it.caption != none)
+}
+
+#let find(name) = {
+  let headings = query(label(name)).filter(it => it.func() == heading)
+  if headings != () { return headings.first() }
+  let from = query(label(name + "-from"))
+  let to = query(label(name + "-to"))
+  if from == () or to == () { return none }
+  let targets = selector(figure).or(heading).or(math.equation.where(block: true))
+  let inside = query(targets.after(from.first().location()).before(to.first().location()))
+  let found = inside.find(numbered)
+  if found != none { found } else { inside.find(it => it.func() == figure) }
+}
+
+#let number-of(it) = {
+  let at = it.location()
+  let counter = if it.func() == figure { it.counter } else { counter(it.func()) }
+  let number = numbering(it.numbering, ..counter.at(at))
+  // `1.` starts a heading, and would end a sentence.
+  if it.func() == heading and type(number) == str { number.trim(".", at: end) } else { number }
+}
+
+#let is-missing(name) = {
+  let it = find(name)
+  it == none or not numbered(it)
+}
+
+// Number of a target alone. `bare` leaves out the brackets around it: `(1)` is then
+// `1`.
+#let number-of-target(name, bare: false) = context {
+  if is-missing(name) { return [\#] }
+  let number = number-of(find(name))
+  let ends = if type(number) == str { (number.first(default: ""), number.last(default: "")) }
+  if bare and ends in (("(", ")"), ("[", "]")) { number.slice(1, -1) } else { number }
+}
+
+// References to headings, figures, tables and equations. `meta` holds `lang` and
+// `labels`.
 #let references(meta) = {
   let labels = read-labels(meta)
   let own = meta.at("labels", default: (:))
   let lang = lower(meta.at("lang", default: "en")).split("-").first()
   // Without a text in this language, Typst has one.
   let section = own.at("section", default: if lang in yaml("labels.yaml") { labels.section })
-
-  let numbered(it) = {
-    it.numbering != none and (it.func() != figure or it.caption != none)
-  }
-
-  let find(name) = {
-    let headings = query(label(name)).filter(it => it.func() == heading)
-    if headings != () { return headings.first() }
-    let from = query(label(name + "-from"))
-    let to = query(label(name + "-to"))
-    if from == () or to == () { return none }
-    let targets = selector(figure).or(heading).or(math.equation.where(block: true))
-    let inside = query(targets.after(from.first().location()).before(to.first().location()))
-    let found = inside.find(numbered)
-    if found != none { found } else { inside.find(it => it.func() == figure) }
-  }
-
-  let number-of(it) = {
-    let at = it.location()
-    let counter = if it.func() == figure { it.counter } else { counter(it.func()) }
-    let number = numbering(it.numbering, ..counter.at(at))
-    // `1.` starts a heading, and would end a sentence.
-    if it.func() == heading and type(number) == str { number.trim(".", at: end) } else { number }
-  }
-
-  let is-missing(name) = {
-    let it = find(name)
-    it == none or not numbered(it)
-  }
-
-  // Number alone, in the text of a link.
-  let number(name) = context {
-    if is-missing(name) { [\#] } else { number-of(find(name)) }
-  }
 
   // Full reference. Without a number, the text of the target.
   let reference(name, fallback) = context {
@@ -194,5 +197,5 @@
 
   let list(name) = figure-list(labels, name)
 
-  (reference: reference, number: number, list: list, is-missing: is-missing, is-empty: name => not has-figures(name))
+  (reference: reference, number: number-of-target, list: list, is-missing: is-missing, is-empty: name => not has-figures(name))
 }

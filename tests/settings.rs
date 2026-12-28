@@ -222,6 +222,22 @@ fn values_that_typst_refuses_are_explained() {
         ("font: \"a\\nb\"", "font: \"a\u{fffd}b\" is not a font name"),
         ("font: [\"a\\nb\"]", "font: a list is not a font name"),
         ("math: { font: \"a\\nb\" }", "math.font: "),
+        (
+            "math: { macros: x }",
+            "math.macros: \"x\" is not a group of macros",
+        ),
+        (
+            "math: { macros: { R: '\\mathbb{R' } }",
+            "math.macros.R: \"\\mathbb{R\" is not a macro: missing }",
+        ),
+        (
+            "math: { macros: { R2: x } }",
+            "math.macros.R2: \"x\" is not a macro: the name of a macro only has letters",
+        ),
+        (
+            "math: { macros: { frac: [a] } }",
+            "math.macros.frac: a list is not a macro: expected LaTeX, as a text",
+        ),
         ("headings: { font: \"a\\nb\" }", "headings.font: "),
         ("numbering: \"1\\n1\"", "numbering: "),
         ("lang: \"a\\nb\"", "lang: \"a\u{fffd}b\" is not a language"),
