@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
+use super::images::CHARTS;
 use super::lists;
 use super::model::{
-    height, plain, weight, Align, Bands, Block, Fill, Heading, Image, Line, Model, Page, Par,
-    ParStyle, Placed, Role, Run, Segment, Shape, Stroke, Table, TextStyle,
+    each_par, height, plain, weight, Align, Bands, Block, Fill, Heading, Image, Line, Model, Page,
+    Par, ParStyle, Placed, Role, Run, Segment, Shape, Stroke, Table, TextStyle,
 };
 use super::xml::clean;
 use crate::compile::{substitute, Fonts};
@@ -23,6 +24,9 @@ const FOLDER_NOTE: &str = "// Created by md2pdf from an office document. This fi
 /// Elements of the header, footer, cover and last page. Real ones have less than
 /// a thousand.
 const MAX_WRITTEN: usize = 100_000;
+
+/// Notes about what is left out.
+const MAX_NOTES: usize = 30;
 
 pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
     // A title style that the model does not use is only the default one: the
@@ -38,7 +42,7 @@ pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
             look
         });
     }
-    let pages = split(&mut model);
+    let mut pages = split(&mut model);
     if pages.weight() > MAX_WRITTEN {
         bail!("the header, the footer, the cover or the last page of the model is too large");
     }
@@ -72,8 +76,10 @@ pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
         page: pages.page.clone(),
         in_text: false,
     };
-    files.clear();
+    files.retain(|(name, _)| name.starts_with(CHARTS));
+    let charts = std::mem::take(&mut files);
     let mut notes = std::mem::take(&mut model.warnings);
+    notes.extend(pages.left_out());
     let mut add = |name: &str, text: Option<String>| {
         let found = text.is_some();
         if let Some(text) = text {
@@ -110,6 +116,14 @@ pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
 
     let settings = settings(&model, &pages, &parts, line, &mut notes);
     files.push(("template.yaml".to_string(), settings.into_bytes()));
+    // The charts of the sample text are not used.
+    for (name, _) in charts {
+        let quoted = format!("\"{name}\"");
+        let used = |file: &Vec<u8>| String::from_utf8_lossy(file).contains(&quoted);
+        if !files.iter().any(|(_, text)| used(text)) {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
+    }
 
     save(&files, dir)?;
     for font in fonts(&model) {
@@ -233,6 +247,31 @@ impl Pages {
         let bands = bands.into_iter().flatten().flat_map(|(h, f)| [h, f]);
         let parts = bands.chain(sheets);
         parts.map(|blocks| weight(blocks)).sum()
+    }
+
+    /// Notes about what is not here as it was in the model, each one once.
+    fn left_out(&mut self) -> Vec<String> {
+        let mut notes: Vec<String> = Vec::new();
+        let sheets = [&mut self.cover, &mut self.last].into_iter().flatten();
+        let sheets = sheets.flat_map(|s| [&mut s.header, &mut s.footer, &mut s.blocks]);
+        let bands = [
+            Some(&mut self.bands),
+            self.first.as_mut(),
+            self.even.as_mut(),
+        ];
+        let bands = bands.into_iter().flatten().flat_map(|(h, f)| [h, f]);
+        for blocks in bands.chain(sheets) {
+            each_par(blocks, &mut |par| {
+                par.runs.retain(|run| {
+                    let Run::Note(note) = run else { return true };
+                    if !notes.contains(note) && notes.len() < MAX_NOTES {
+                        notes.push(note.clone());
+                    }
+                    false
+                });
+            });
+        }
+        notes
     }
 }
 
@@ -550,29 +589,6 @@ fn has_drawing(block: &Block) -> bool {
     }
 }
 
-/// Runs `action` on every paragraph, including those of tables and text boxes.
-fn each_par(blocks: &mut [Block], action: &mut dyn FnMut(&mut Par)) {
-    for block in blocks {
-        match block {
-            Block::Par(par) => {
-                action(par);
-                for run in &mut par.runs {
-                    if let Run::Placed(placed) = run {
-                        each_par(&mut placed.text, action);
-                    }
-                }
-            }
-            Block::Table(table) => {
-                for cell in table.rows.iter_mut().flatten() {
-                    each_par(&mut cell.blocks, action);
-                }
-            }
-            Block::Placed(placed) => each_par(&mut placed.text, action),
-            _ => {}
-        }
-    }
-}
-
 fn par_text(par: &Par) -> String {
     let text: String = par
         .runs
@@ -593,7 +609,7 @@ fn set_field(par: &mut Par, name: &str) {
         _ => None,
     });
     par.runs
-        .retain(|r| matches!(r, Run::Image(_) | Run::Placed(_)));
+        .retain(|r| matches!(r, Run::Image(_) | Run::Placed(_) | Run::Note(_)));
     par.runs.push(Run::Field(
         name.to_string(),
         style.unwrap_or_else(|| par.mark.clone()),
@@ -1004,7 +1020,7 @@ impl Writer {
                         Segment::Cubic(a, b, c) => {
                             format!("curve.cubic({}, {}, {})", point(a), point(b), point(c))
                         }
-                        Segment::Close => "curve.close()".to_string(),
+                        Segment::Close => "curve.close(mode: \"straight\")".to_string(),
                     })
                     .collect();
                 format!(
@@ -1329,7 +1345,7 @@ impl Writer {
             })
             .collect();
         let count = table.columns();
-        let columns = if columns.len() == count {
+        let columns = if columns.len() == count && total > 0.0 {
             format!("({},)", columns.join(", "))
         } else {
             format!("(1fr,) * {count}")
@@ -1463,10 +1479,13 @@ fn font_setting(font: &str) -> String {
 
 /// Image of the header, or first small image of the cover.
 fn logo(pages: &Pages) -> Option<String> {
+    fn is_logo(image: &Image) -> bool {
+        !image.file.starts_with(CHARTS)
+    }
     fn search(blocks: &[Block], limit: f64) -> Option<String> {
         blocks.iter().find_map(|b| match b {
             Block::Par(p) => p.runs.iter().find_map(|r| match r {
-                Run::Image(i) if i.width < limit => Some(i.file.clone()),
+                Run::Image(i) if i.width < limit && is_logo(i) => Some(i.file.clone()),
                 Run::Placed(p) => placed(p, limit),
                 _ => None,
             }),
@@ -1481,7 +1500,7 @@ fn logo(pages: &Pages) -> Option<String> {
     }
     fn placed(p: &Placed, limit: f64) -> Option<String> {
         match &p.shape {
-            Shape::Image(i) if p.width < limit => Some(i.file.clone()),
+            Shape::Image(i) if p.width < limit && is_logo(i) => Some(i.file.clone()),
             _ => search(&p.text, limit),
         }
     }

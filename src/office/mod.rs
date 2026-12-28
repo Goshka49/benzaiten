@@ -3,8 +3,10 @@
 //! `docx` and `odt` read the file into a `Model`; `write` turns the model into
 //! a template folder that stays editable. No office suite is needed.
 
+mod chart;
 mod docx;
 mod fields;
+mod formula;
 mod images;
 mod lists;
 mod metafile;
@@ -12,7 +14,9 @@ mod model;
 mod numbering;
 mod odt;
 mod package;
+mod preset;
 mod read;
+mod theme;
 mod write;
 mod xml;
 

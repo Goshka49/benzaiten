@@ -1,25 +1,32 @@
 //! Reads Word documents (.docx, .dotx).
 
+mod diagram;
+mod vml;
+
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use roxmltree::{Document, Node, NodeId};
 
+use super::chart::{self, chart_image};
 use super::fields::{property, slug, KNOWN};
+use super::formula;
 use super::images::Images;
-use super::lists::{Choice, List};
+use super::lists::{label, symbols, Choice, List, MAX_LEVELS};
 use super::model::{
-    weight, Block, Cell, Fill, Heading, Image, Line, Model, Page, Par, ParStyle, Placed, Point,
-    Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
+    weight, Align, Block, Cell, Fill, Heading, Image, Item, Line, Model, Page, Par, ParStyle,
+    Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::numbering::{indents, Numbering};
-use super::package::{Package, MAX_NAME, MAX_NODES, MAX_STOPS, MAX_TABS};
+use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NODES, MAX_TABS};
+use super::preset;
 use super::read::{
-    align, chain, describe, description, has_look, is_drawn, known_shape, line, style_work,
-    table_look, valign, whole_image, Inline,
+    align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
+    line, style_work, table_look, valign, whole_image, Inline,
 };
+use super::theme::Theme;
 use super::xml::{
-    attr, child, find, font_name, font_size, hex, language, length, number, path, twips,
+    attr, child, clean, find, font_name, font_size, hex, language, number, path, twips,
 };
 
 /// Drawing unit: 12700 per point.
@@ -45,13 +52,6 @@ struct Style {
     borders: [Stroke; 6],
 }
 
-#[derive(Default)]
-struct Theme {
-    major: Option<String>,
-    minor: Option<String>,
-    colors: HashMap<String, String>,
-}
-
 struct Reader<'p> {
     package: &'p mut Package,
     images: Images,
@@ -68,6 +68,19 @@ struct Reader<'p> {
     lists: Choice<(String, String)>,
     in_body: bool,
     page: Page,
+    /// Language of the numbers of the charts.
+    lang: String,
+    /// Tables and shapes that hold what is being read.
+    depth: usize,
+    /// From the text of the page to the cell being read.
+    cell_left: f64,
+    /// Elements at a fixed place, found inside them.
+    fixed: Vec<Block>,
+    /// Texts of the footnotes and endnotes, by kind and number in the file.
+    notes: HashMap<(char, String), Vec<Block>>,
+    /// Those of the current page, and how many came before.
+    page_notes: Vec<Block>,
+    numbered: usize,
 }
 
 type Rels = HashMap<String, String>;
@@ -96,7 +109,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
 
     let mut model = Model::default();
     let theme = part(package, "theme")
-        .map(|xml| read_theme(package, &xml))
+        .map(|xml| Theme::read(package, &xml))
         .transpose()?
         .unwrap_or_default();
     model.accent = theme.colors.get("accent1").cloned();
@@ -125,6 +138,13 @@ pub fn read(package: &mut Package) -> Result<Model> {
         lists: Choice::default(),
         in_body: false,
         page: Page::default(),
+        lang: String::new(),
+        depth: 0,
+        cell_left: 0.0,
+        fixed: Vec::new(),
+        notes: HashMap::new(),
+        page_notes: Vec::new(),
+        numbered: 0,
     };
     let styles = reader.package.parse(&styles_xml)?;
     reader.read_styles(&styles);
@@ -133,6 +153,10 @@ pub fn read(package: &mut Package) -> Result<Model> {
         .and_then(|n| find(n, "lang"))
         .and_then(|n| attr(n, "val"))
         .and_then(language);
+    reader.lang = model.lang.clone().unwrap_or_default();
+    for (kind, letter) in [("footnotes", 'f'), ("endnotes", 'e')] {
+        reader.read_notes(target(kind).unwrap_or_default(), letter);
+    }
 
     let document = reader.package.parse(&xml)?;
     let body = find(document.root(), "body").context("the document has no body")?;
@@ -162,6 +186,13 @@ pub fn read(package: &mut Package) -> Result<Model> {
             let numbering = Numbering::new(&doc);
             model.numbering = reader.heading_numbering(&numbering);
             model.lists = reader.lists(&numbering, model.adds_spaces);
+            let mut left = MAX_NODES;
+            label(&mut model.sections, |num| {
+                let linked = |style: &str| reader.linked_list(style);
+                let shared = numbering.definition(num, linked)?;
+                left = left.checked_sub(shared.descendants().len())?;
+                Some(numbering.levels(num, linked, |node| reader.text_style(node)))
+            });
         }
     }
     model.table = reader.table.take().unwrap_or_else(|| {
@@ -233,32 +264,6 @@ fn relations(package: &mut Package, part: &str) -> Rels {
         rels.insert(id.to_string(), full);
     }
     rels
-}
-
-fn read_theme(package: &mut Package, xml: &str) -> Result<Theme> {
-    let doc = package.parse(xml)?;
-    let font = |kind| {
-        find(doc.root(), kind)
-            .and_then(|n| child(n, "latin"))
-            .and_then(|n| attr(n, "typeface"))
-            .and_then(font_name)
-    };
-    let mut colors = HashMap::new();
-    if let Some(scheme) = find(doc.root(), "clrScheme") {
-        for entry in scheme.children().filter(Node::is_element) {
-            let value = entry
-                .first_element_child()
-                .and_then(|c| attr(c, "lastClr").or_else(|| attr(c, "val")));
-            if let Some(color) = value.and_then(hex) {
-                colors.insert(entry.tag_name().name().to_string(), color);
-            }
-        }
-    }
-    Ok(Theme {
-        major: font("majorFont"),
-        minor: font("minorFont"),
-        colors,
-    })
 }
 
 /// Level (from 0) of a built-in heading style. Word stores its English name
@@ -420,6 +425,7 @@ impl Reader<'_> {
             italic: on(child(r, "i")),
             underline: on(child(r, "u")),
             caps: on(child(r, "caps")),
+            hidden: on(child(r, "vanish")),
         }
     }
 
@@ -719,14 +725,27 @@ impl Reader<'_> {
         let mut index = 0;
         let ends: HashSet<NodeId> = properties.iter().map(Node::id).collect();
         self.page = sections[0].page.clone();
+        let mut waiting = Vec::new();
         let elements: Vec<Node> = body.children().filter(Node::is_element).collect();
         for element in elements {
             let blocks = self.block(element, rels);
-            sections[index].blocks.extend(blocks);
+            let mut fixed = std::mem::take(&mut self.fixed);
+            let page_notes = std::mem::take(&mut self.page_notes);
+            let to = &mut sections[index].blocks;
+            // Those of a page go after its text.
+            for block in blocks {
+                if matches!(block, Block::PageBreak | Block::SoftBreak) {
+                    to.append(&mut waiting);
+                }
+                to.push(block);
+            }
+            to.append(&mut fixed);
+            waiting.extend(page_notes);
             let ends = element
                 .descendants()
                 .any(|n| n.parent() != Some(body) && ends.contains(&n.id()));
             if ends && index + 1 < sections.len() {
+                sections[index].blocks.append(&mut waiting);
                 let next = properties[index + 1];
                 let kind = child(next, "type").and_then(|n| attr(n, "val"));
                 index += 1;
@@ -736,6 +755,7 @@ impl Reader<'_> {
                 self.page = sections[index].page.clone();
             }
         }
+        sections[index].blocks.append(&mut waiting);
         sections
     }
 
@@ -748,7 +768,40 @@ impl Reader<'_> {
         let Ok(doc) = self.package.parse(&xml) else {
             return Vec::new();
         };
-        self.blocks(doc.root_element(), &rels)
+        let mut blocks = self.blocks(doc.root_element(), &rels);
+        blocks.append(&mut self.fixed);
+        blocks
+    }
+
+    /// Reads the texts of the footnotes or of the endnotes.
+    fn read_notes(&mut self, target: &str, kind: char) {
+        let Some(xml) = self.package.text(target) else {
+            return;
+        };
+        let rels = relations(self.package, target);
+        let Ok(doc) = self.package.parse(&xml) else {
+            return;
+        };
+        for note in doc.root_element().children().filter(Node::is_element) {
+            // The others are the lines above the notes.
+            let usual = matches!(attr(note, "type"), None | Some("normal"));
+            if let Some(id) = attr(note, "id").filter(|id| usual && id.len() <= MAX_NAME) {
+                let blocks = self.nested(note, &rels);
+                self.notes.insert((kind, id.to_string()), blocks);
+            }
+        }
+        self.fixed.clear();
+    }
+
+    /// Content of a table cell, a shape or a note. What is at a fixed place of the
+    /// page is kept apart.
+    fn nested(&mut self, parent: Node, rels: &Rels) -> Vec<Block> {
+        self.depth += 1;
+        let (fixed, inside) = (self.blocks(parent, rels).into_iter())
+            .partition(|block| matches!(block, Block::Placed(_)));
+        self.depth -= 1;
+        self.fixed.extend::<Vec<Block>>(fixed);
+        inside
     }
 
     fn blocks(&mut self, parent: Node, rels: &Rels) -> Vec<Block> {
@@ -796,7 +849,23 @@ impl Reader<'_> {
                 }
                 blocks
             }
-            "ins" | "customXml" | "smartTag" => self.blocks(node, rels),
+            "ins" | "moveTo" | "customXml" | "smartTag" => self.blocks(node, rels),
+            // A part of another file, or a formula alone.
+            "AlternateContent" if holds_blocks(node) => {
+                let versions = node.children().filter(Node::is_element).take(5);
+                let blocks = versions.map(|n| self.blocks(n, rels));
+                let mut blocks = blocks.skip_while(|blocks| weight(blocks) <= blocks.len());
+                blocks.next().unwrap_or_default()
+            }
+            "AlternateContent" | "altChunk" | "subDoc" | "oMath" | "oMathPara" => {
+                let mut text = Text::new(Inline::default(), self.text.clone());
+                self.part_of(node, rels, &mut text);
+                let mut line = text.line;
+                if !line.par.runs.is_empty() {
+                    line.blocks.push(Block::Par(line.par));
+                }
+                line.blocks
+            }
             _ => Vec::new(),
         }
     }
@@ -832,66 +901,122 @@ impl Reader<'_> {
         let (text, mut style) = self.style(&id);
         style.merge(&par_style(properties));
         self.package.count(style.tabs.len());
+        let mut item = None;
         if self.in_body && self.role(&id) == Role::Text {
             let list = properties.and_then(list_of);
             let list = list.or_else(|| self.chain(&id).iter().find_map(|s| s.numbering.clone()));
             // A paragraph leaves the list of its style with the number 0.
-            if let Some((num, _)) = list.filter(|(num, _)| num != "0") {
-                self.lists.count((num, id.clone()), 1);
+            if let Some((num, level)) = list.filter(|(num, _)| num != "0") {
+                self.lists.count((num.clone(), id.clone()), 1);
+                item = level
+                    .or(Some(0))
+                    .filter(|l| *l < MAX_LEVELS)
+                    .map(|level| Item {
+                        list: num,
+                        start: 0,
+                        level,
+                    });
             }
         }
         let mut mark = text.clone();
         mark.merge(&self.text_style(properties.and_then(|p| child(p, "rPr"))));
         let mut line = Inline {
-            blocks: Vec::new(),
             par: Par {
                 role: self.role(&id),
                 mark,
                 style,
+                item,
                 runs: Vec::new(),
             },
+            ..Default::default()
         };
         if line.par.style.page_break.take() == Some(true) {
             line.blocks.push(Block::PageBreak);
         }
-        let mut text = Text {
-            line,
-            base: text,
-            field: None,
-        };
+        let mut text = Text::new(line, text);
         self.inline(node, rels, &mut text);
-        let mut line = text.line;
-        line.blocks.push(Block::Par(line.par));
-        line.blocks
+        text.line.end()
     }
 
     /// Reads the runs of a paragraph.
     fn inline(&mut self, parent: Node, rels: &Rels, out: &mut Text) {
         for node in parent.children().filter(Node::is_element) {
-            match node.tag_name().name() {
-                "r" => self.run(node, rels, out),
-                "sdt" => {
-                    let Some(content) = child(node, "sdtContent") else {
-                        continue;
-                    };
-                    let start = out.line.par.runs.len();
-                    self.inline(content, rels, out);
-                    if let Some(field) = control_field(node) {
-                        self.keep_value(&field, node);
-                        replace_runs(&mut out.line.par.runs, start, &field);
-                    }
+            self.part_of(node, rels, out);
+        }
+    }
+
+    /// Reads an element of a paragraph.
+    fn part_of(&mut self, node: Node, rels: &Rels, out: &mut Text) {
+        match node.tag_name().name() {
+            "r" => self.run(node, rels, out),
+            "sdt" => {
+                let Some(content) = child(node, "sdtContent") else {
+                    return;
+                };
+                let start = out.line.par.runs.len();
+                self.inline(content, rels, out);
+                if let Some(field) = control_field(node) {
+                    self.keep_value(&field, node);
+                    replace_runs(&mut out.line.par.runs, start, &field);
                 }
-                "fldSimple" => {
-                    let start = out.line.par.runs.len();
-                    self.inline(node, rels, out);
-                    if let Some(field) = attr(node, "instr").and_then(field_name) {
-                        replace_runs(&mut out.line.par.runs, start, &field);
-                    }
+            }
+            "fldSimple" => {
+                let start = out.line.par.runs.len();
+                self.inline(node, rels, out);
+                if let Some(field) = attr(node, "instr").and_then(field_name) {
+                    replace_runs(&mut out.line.par.runs, start, &field);
                 }
-                "hyperlink" | "ins" | "smartTag" | "customXml" => self.inline(node, rels, out),
-                _ => {}
+            }
+            "hyperlink" | "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo" => {
+                self.inline(node, rels, out)
+            }
+            "oMath" | "oMathPara" => {
+                let (text, changed) = formula::text(node);
+                if changed {
+                    out.line
+                        .note("a formula is written on one line: check it".to_string());
+                }
+                out.line.par.runs.push(Run::Text(text, out.base.clone()));
+            }
+            "AlternateContent" => self.alternate(node, rels, out),
+            "altChunk" | "subDoc" => out.line.note(
+                "a part of the model is in another file: insert its text in the model".to_string(),
+            ),
+            // Content that is not in a run, in files of other programs.
+            "drawing" | "pict" => self.run_part(node, rels, &out.base.clone(), out),
+            _ => {}
+        }
+    }
+
+    /// Word writes some elements twice. The first version is the modern one; the
+    /// other takes its place when nothing can be read from it.
+    fn alternate(&mut self, node: Node, rels: &Rels, out: &mut Text) {
+        let mark = (out.line.par.runs.len(), out.line.blocks.len());
+        let versions = node
+            .children()
+            .filter(|n| n.has_tag_name_local("Choice") || n.has_tag_name_local("Fallback"));
+        let is_note = |run: &Run| matches!(run, Run::Note(_));
+        let mut notes = Vec::new();
+        for version in versions.take(5) {
+            for part in version.children().filter(Node::is_element) {
+                if part.has_tag_name_local("r") || part.has_tag_name_local("p") {
+                    self.inline(version, rels, out);
+                    break;
+                }
+                let style = out.style.clone();
+                self.run_part(part, rels, &style, out);
+            }
+            let (runs, blocks) = (&out.line.par.runs, &out.line.blocks);
+            let start = mark.0.min(runs.len());
+            if runs[start..].iter().any(|r| !is_note(r)) || blocks.len() > mark.1 {
+                return;
+            }
+            let found: Vec<Run> = out.line.par.runs.drain(start..).collect();
+            if notes.is_empty() {
+                notes = found;
             }
         }
+        out.line.par.runs.extend(notes);
     }
 
     fn run(&mut self, run: Node, rels: &Rels, out: &mut Text) {
@@ -909,66 +1034,221 @@ impl Reader<'_> {
             }
         }
         style.merge(&self.text_style(properties));
+        out.style = style.clone();
         for node in run.children().filter(Node::is_element) {
-            match node.tag_name().name() {
-                "t" => {
-                    let text = node.text().unwrap_or("").to_string();
-                    out.line.par.runs.push(Run::Text(text, style.clone()));
+            self.run_part(node, rels, &style, out);
+        }
+    }
+
+    /// Reads an element of a run.
+    fn run_part(&mut self, node: Node, rels: &Rels, style: &TextStyle, out: &mut Text) {
+        let hidden = style.hidden == Some(true);
+        match node.tag_name().name() {
+            // The numbers and the marks of a field are read even when it is hidden.
+            "t" | "sym" | "noBreakHyphen" | "softHyphen" | "tab" | "ptab" | "br" | "cr"
+            | "drawing" | "pict" | "object" | "ruby" | "AlternateContent" | "pgNum"
+            | "footnoteReference" | "endnoteReference"
+                if hidden => {}
+            "t" => self.text(node.text().unwrap_or(""), style, out),
+            "sym" => {
+                let code = attr(node, "char").and_then(|v| u32::from_str_radix(v, 16).ok());
+                let Some(c) = code.and_then(char::from_u32) else {
+                    return;
+                };
+                let font = attr(node, "font").and_then(font_name);
+                let style = TextStyle {
+                    font: font.or_else(|| style.font.clone()),
+                    ..style.clone()
+                };
+                self.text(&c.to_string(), &style, out);
+            }
+            "noBreakHyphen" => out.push("-", style),
+            "softHyphen" => out.push("\u{ad}", style),
+            "tab" => out.line.par.runs.push(Run::Tab),
+            "ptab" => {
+                self.margin_tab(node, &mut out.line.par);
+                out.line.par.runs.push(Run::Tab);
+            }
+            "cr" => out.line.par.runs.push(Run::Break),
+            "br" => match attr(node, "type") {
+                Some("page") => out.line.page_break(Block::PageBreak),
+                Some("column") => {}
+                _ => out.line.par.runs.push(Run::Break),
+            },
+            "lastRenderedPageBreak" => out.line.page_break(Block::SoftBreak),
+            // The reading of a word goes after it.
+            "ruby" => {
+                let part = |name| child(node, name);
+                if let Some(base) = part("rubyBase") {
+                    self.inline(base, rels, out);
                 }
-                "noBreakHyphen" => out.line.par.runs.push(Run::Text("-".into(), style.clone())),
-                "tab" | "ptab" => out.line.par.runs.push(Run::Tab),
-                "br" => match attr(node, "type") {
-                    Some("page") => out.line.page_break(Block::PageBreak),
-                    Some("column") => {}
-                    _ => out.line.par.runs.push(Run::Break),
-                },
-                "lastRenderedPageBreak" => out.line.page_break(Block::SoftBreak),
-                "fldChar" => match attr(node, "fldCharType") {
-                    Some("begin") => {
-                        out.field = Some((String::new(), out.line.par.runs.len()));
+                if let Some(above) =
+                    part("rt").filter(|n| n.descendants().any(|n| n.has_tag_name_local("t")))
+                {
+                    out.push(" (", style);
+                    self.inline(above, rels, out);
+                    out.push(")", style);
+                }
+            }
+            // Fields of the first versions of Word.
+            "pgNum" => {
+                let field = Run::Field("page".to_string(), style.clone());
+                out.line.par.runs.push(field);
+            }
+            "dayShort" | "dayLong" | "monthShort" | "monthLong" | "yearShort" | "yearLong" => {
+                let field = Run::Field("date".to_string(), style.clone());
+                if !out.line.par.runs.contains(&field) {
+                    out.line.par.runs.push(field);
+                }
+            }
+            "footnoteReference" | "endnoteReference" => {
+                let kind = if node.has_tag_name_local("footnoteReference") {
+                    'f'
+                } else {
+                    'e'
+                };
+                let id = attr(node, "id").unwrap_or("").to_string();
+                if let Some(mut blocks) = self.notes.remove(&(kind, id)) {
+                    self.numbered += 1;
+                    let mark = formula::raised(self.numbered);
+                    // Some notes have their own mark, written in the text.
+                    if on_value(attr(node, "customMarkFollows")) {
+                        self.page_notes.append(&mut blocks);
+                        return;
                     }
-                    Some("separate") => {
-                        if let Some(field) = &mut out.field {
-                            field.1 = out.line.par.runs.len();
-                        }
+                    out.push(&mark, style);
+                    if let Some(Block::Par(par)) = blocks.first_mut() {
+                        par.runs.insert(0, Run::Text(mark, par.mark.clone()));
                     }
-                    Some("end") => {
-                        if let Some((instruction, start)) = out.field.take() {
-                            if instruction.trim_start().to_uppercase().starts_with("TOC") {
-                                out.line.par.role = Role::Contents;
-                            } else if let Some(name) = field_name(&instruction) {
-                                if out.line.par.runs.len() <= start {
-                                    out.line
-                                        .par
-                                        .runs
-                                        .push(Run::Text(String::new(), style.clone()));
-                                }
-                                replace_runs(&mut out.line.par.runs, start, &name);
-                            }
-                        }
-                    }
-                    _ => {}
-                },
-                "instrText" => {
-                    if let Some(field) = &mut out.field {
-                        field.0.push_str(node.text().unwrap_or(""));
+                    self.page_notes.append(&mut blocks);
+                }
+            }
+            "fldChar" => match attr(node, "fldCharType") {
+                Some("begin") => {
+                    if out.fields.len() < MAX_FIELDS {
+                        out.fields.push(OpenField {
+                            text: String::new(),
+                            start: out.line.par.runs.len(),
+                            result: false,
+                            form: child(node, "ffData").and_then(form_value),
+                        });
                     }
                 }
-                "drawing" => self.drawing(node, rels, &mut out.line),
-                "pict" | "object" => self.vml(node, rels, &mut out.line),
-                // Word writes shapes twice: the first version is the modern one.
-                "AlternateContent" => {
-                    let choice = child(node, "Choice").or_else(|| child(node, "Fallback"));
-                    for n in choice.into_iter().flat_map(|c| c.children()) {
-                        match n.tag_name().name() {
-                            "drawing" => self.drawing(n, rels, &mut out.line),
-                            "pict" => self.vml(n, rels, &mut out.line),
-                            _ => {}
-                        }
+                Some("separate") => {
+                    let runs = &mut out.line.par.runs;
+                    if let Some(field) = out.fields.last_mut() {
+                        // Fields inside the instruction are not shown.
+                        runs.truncate(field.start);
+                        field.start = runs.len();
+                        field.result = true;
+                    }
+                }
+                Some("end") => {
+                    if let Some(field) = out.fields.pop() {
+                        self.end_field(field, style, out);
                     }
                 }
                 _ => {}
+            },
+            "instrText" => {
+                if let Some(field) = out.fields.last_mut() {
+                    field.text.push_str(node.text().unwrap_or(""));
+                }
             }
+            "drawing" => self.drawing(node, rels, &mut out.line),
+            "pict" | "object" => self.vml(node, rels, &mut out.line),
+            "AlternateContent" => self.alternate(node, rels, out),
+            _ => {}
+        }
+    }
+
+    /// Adds a text. The characters of the fonts of symbols become usual ones.
+    fn text(&mut self, text: &str, style: &TextStyle, out: &mut Text) {
+        let Some((text, unknown)) = symbols(text, style.font.as_deref()) else {
+            return out.push(text, style);
+        };
+        if unknown > 0 {
+            let font = style.font.as_deref().unwrap_or("of symbols");
+            out.line.note(format!(
+                "a symbol of the font {font} is not known: it is left out"
+            ));
+        }
+        let style = TextStyle {
+            font: None,
+            ..style.clone()
+        };
+        out.push(&text, &style);
+    }
+
+    /// Tab that goes to a place of the line, whatever the tab stops.
+    fn margin_tab(&self, node: Node, par: &mut Par) {
+        let [_, right, _, left] = self.page.margins;
+        let width = self.page.width - left - right;
+        let stop = match attr(node, "alignment") {
+            Some("center") => (width / 2.0, Align::Center),
+            Some("right") => (width, Align::Right),
+            _ => return,
+        };
+        let before = par.runs.iter().filter(|r| **r == Run::Tab).count();
+        let stops = &mut par.style.tabs;
+        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        stops.truncate(before);
+        stops.retain(|(at, _)| *at < stop.0 - 20.0);
+        // The stops are read in their order: the tabs before need theirs.
+        while stops.len() < before {
+            let at = stops.last().map_or(0.0, |(at, _)| *at);
+            stops.push((at + (stop.0 - 20.0 - at) / 2.0, Align::Left));
+        }
+        stops.push(stop);
+    }
+
+    fn end_field(&mut self, field: OpenField, style: &TextStyle, out: &mut Text) {
+        let runs = &mut out.line.par.runs;
+        let instruction = field.text.trim();
+        let mut words = instruction.split_whitespace();
+        let name = words.next().unwrap_or("").to_uppercase();
+        if !field.result {
+            runs.truncate(field.start);
+        }
+        let is_empty = runs.len() <= field.start;
+        if name == "TOC" {
+            out.line.par.role = Role::Contents;
+        } else if let Some(name) = field_name(instruction) {
+            if is_empty {
+                runs.push(Run::Text(String::new(), style.clone()));
+            }
+            replace_runs(runs, field.start, &name);
+        } else if let Some(text) = field.form.filter(|_| is_empty) {
+            out.push(&text, style);
+        } else if name == "MACROBUTTON" && is_empty {
+            // The text of the button follows the name of its macro.
+            let text = instruction.splitn(3, char::is_whitespace).nth(2);
+            out.push(text.unwrap_or("").trim(), style);
+        } else if name == "SYMBOL" && is_empty {
+            let code = words.next().and_then(|v| {
+                let hex = v
+                    .strip_prefix("0x")
+                    .map(|v| u32::from_str_radix(v, 16).ok());
+                hex.unwrap_or_else(|| v.parse().ok())
+            });
+            let font = instruction.split("\\f").nth(1).map(|rest| {
+                let rest = rest.trim_start();
+                let quoted = rest.strip_prefix('"').and_then(|r| r.split('"').next());
+                quoted
+                    .or_else(|| rest.split_whitespace().next())
+                    .unwrap_or("")
+            });
+            if let Some(c) = code.and_then(char::from_u32) {
+                let style = TextStyle {
+                    font: font.and_then(font_name).or_else(|| style.font.clone()),
+                    ..style.clone()
+                };
+                self.text(&c.to_string(), &style, out);
+            }
+        } else if is_empty && matches!(name.as_str(), "EQ" | "INCLUDETEXT" | "INCLUDEPICTURE") {
+            out.line.note(format!(
+                "a field {name} has no result in the model: it is left out"
+            ));
         }
     }
 
@@ -989,17 +1269,19 @@ impl Reader<'_> {
             self.shapes(content, rels, (0.0, 0.0, width, height), &mut shapes);
         }
         describe(&mut shapes, alt_of(child(holder, "docPr")));
+        line.keep_notes(&mut shapes);
         if holder.has_tag_name_local("inline") {
-            for shape in shapes {
-                line.push_shape(shape);
-            }
+            line.push_shapes(shapes, (width, height), self.free_width());
             return;
         }
-
         let page = self.page.clone();
         let (x, _) = position(child(holder, "positionH"), &page, width, true);
         let (y, fixed) = position(child(holder, "positionV"), &page, height, false);
         let (mut x, mut y) = (x, y);
+        let from = child(holder, "positionH").and_then(|n| attr(n, "relativeFrom"));
+        if matches!(from, None | Some("column" | "character")) {
+            x += self.cell_left;
+        }
         if let (Some("1"), Some(simple)) = (attr(holder, "simplePos"), child(holder, "simplePos")) {
             x = number(attr(simple, "x")).unwrap_or(0.0) / EMU;
             y = number(attr(simple, "y")).unwrap_or(0.0) / EMU;
@@ -1021,10 +1303,50 @@ impl Reader<'_> {
                     *above = above.max(shape.y + shape.height);
                 }
                 // In the flow, horizontal positions start at the text.
-                shape.x -= page.margins[3];
+                shape.x -= page.margins[3] + self.cell_left;
                 line.par.runs.push(Run::Placed(shape));
             }
         }
+    }
+
+    /// Width that an aligned drawing has. A cell does not tell its own.
+    fn free_width(&self) -> Option<f64> {
+        let [_, right, _, left] = self.page.margins;
+        (self.depth == 0).then_some(self.page.width - left - right)
+    }
+
+    /// Chart of a drawing, which has its own part.
+    fn chart(
+        &mut self,
+        node: Node,
+        rels: &Rels,
+        area: (f64, f64, f64, f64),
+        out: &mut Vec<Placed>,
+    ) {
+        let target = attr(node, "id").and_then(|id| rels.get(id));
+        let xml = target.and_then(|target| self.package.text(target));
+        let read = xml.as_ref().and_then(|xml| {
+            let doc = self.package.parse(xml).ok()?;
+            let root = doc.root_element();
+            // The kinds of charts added by Word 2016.
+            let new = find(root, "plotAreaRegion").and_then(|n| child(n, "series"));
+            if let Some(series) = new {
+                let kind = attr(series, "layoutId").unwrap_or("unknown");
+                return Some(Err(clean(kind)));
+            }
+            Some(chart::read_ooxml(root, &self.theme))
+        });
+        let chart = match read {
+            Some(Ok(chart)) => chart,
+            Some(Err(kind)) => return out.push(left_out(&chart::undrawn(&kind), area)),
+            None => return out.push(left_out("a chart cannot be read: it is left out", area)),
+        };
+        let svg = chart.svg((area.2, area.3), &self.lang);
+        let Some(file) = self.images.add_chart(svg) else {
+            return out.push(left_out(chart::TOO_MANY, area));
+        };
+        out.push(chart_image(&chart, file, area));
+        out.extend(chart.note.map(|note| left_out(&note, area)));
     }
 
     /// Shapes of a drawing, placed in `area` (x, y, width, height).
@@ -1037,6 +1359,26 @@ impl Reader<'_> {
     ) {
         let (x, y, width, height) = area;
         match node.tag_name().name() {
+            "chart" => self.chart(node, rels, area, out),
+            "relIds" => self.diagram(node, rels, area, out),
+            "graphicFrame" => {
+                let content = find(node, "graphicData").into_iter();
+                for content in content.flat_map(|n| n.children()).filter(Node::is_element) {
+                    self.shapes(content, rels, area, out);
+                }
+            }
+            "AlternateContent" => {
+                let start = out.len();
+                for version in ["Choice", "Fallback"] {
+                    let version = child(node, version).into_iter();
+                    for item in version.flat_map(|n| n.children()).filter(Node::is_element) {
+                        self.shapes(item, rels, area, out);
+                    }
+                    if out.len() > start && !out[start..].iter().all(has_only_notes) {
+                        break;
+                    }
+                }
+            }
             "pic" => {
                 let Some(blip) = find(node, "blip") else {
                     return;
@@ -1048,7 +1390,7 @@ impl Reader<'_> {
                 let duotone: Vec<[u8; 3]> = child(blip, "duotone")
                     .into_iter()
                     .flat_map(|n| n.children().filter(Node::is_element))
-                    .filter_map(|n| self.color_value(n))
+                    .filter_map(|n| self.theme.color_value(n))
                     .map(|(rgb, _)| rgb)
                     .collect();
                 let file = target.and_then(|t| match duotone[..] {
@@ -1080,13 +1422,13 @@ impl Reader<'_> {
             }
             "wsp" | "sp" | "cxnSp" => {
                 let properties = child(node, "spPr");
-                let mut shape = geometry(properties, width.min(height));
+                let mut shape = geometry(properties, width, height);
                 let transform = properties.and_then(|p| child(p, "xfrm"));
                 let flipped = |key| transform.and_then(|t| attr(t, key)) == Some("1");
                 shape.flip(flipped("flipH"), flipped("flipV"));
                 let mut placed = Placed::new(shape, x, y, width, height);
                 placed.rotation = rotation(transform);
-                placed.fill = properties.and_then(|p| self.fill(p));
+                placed.fill = properties.and_then(|p| self.theme.fill(p));
                 if let Some(id) = properties
                     .and_then(|p| path(p, &["blipFill", "blip"]))
                     .and_then(|n| attr(n, "embed"))
@@ -1099,7 +1441,7 @@ impl Reader<'_> {
                 let outline = properties.and_then(|p| child(p, "ln"));
                 placed.stroke = outline
                     .filter(|n| child(*n, "noFill").is_none())
-                    .and_then(|n| match self.fill(n)? {
+                    .and_then(|n| match self.theme.fill(n)? {
                         Fill::Color(c) => Some((number(attr(n, "w")).unwrap_or(9525.0) / EMU, c)),
                         Fill::Gradient(..) => None,
                     });
@@ -1112,20 +1454,29 @@ impl Reader<'_> {
                     if !explicit(&["solidFill", "gradFill", "noFill", "blipFill"]) {
                         placed.fill = child(style, "fillRef")
                             .filter(|n| used(*n))
-                            .and_then(|n| self.color(n))
+                            .and_then(|n| self.theme.color(n))
                             .map(Fill::Color);
                     }
                     if !explicit(&["ln"]) {
                         placed.stroke = child(style, "lnRef")
                             .filter(|n| used(*n))
-                            .and_then(|n| self.color(n))
+                            .and_then(|n| self.theme.color(n))
                             .map(|c| (1.0, c));
                     }
                 }
+                // The color of the texts that have none.
+                let color = path(node, &["style", "fontRef"]).and_then(|n| self.theme.color(n));
                 if let Some(content) = find(node, "txbxContent") {
-                    placed.text = self.blocks(content, rels);
+                    let usual = self.text.color.clone();
+                    self.text.color = usual.clone().or_else(|| color.clone());
+                    placed.text = self.nested(content, rels);
+                    self.text.color = usual;
                 }
-                let body = child(node, "bodyPr");
+                let drawn = child(node, "txBody").or_else(|| find(node, "txBody"));
+                if let Some(body) = drawn {
+                    placed.text = self.drawing_text(body, color);
+                }
+                let body = child(node, "bodyPr").or_else(|| child(drawn?, "bodyPr"));
                 let inset = |key: &str, default: f64| {
                     number(body.and_then(|n| attr(n, key))).unwrap_or(default) / EMU
                 };
@@ -1136,11 +1487,32 @@ impl Reader<'_> {
                     inset("lIns", 91440.0),
                 ];
                 placed.valign = valign(body.and_then(|n| attr(n, "anchor")));
-                if is_drawn(&placed) {
-                    out.push(placed);
-                }
+                // SmartArt gives the text a place of its own.
+                let own = child(node, "txXfrm").filter(|_| !placed.text.is_empty());
+                let own = own.and_then(|n| {
+                    let transform = transform?;
+                    let get = |node, name, key| number(attr(child(node, name)?, key));
+                    let along = |name, key| Some(get(n, name, key)? - get(transform, name, key)?);
+                    let size = |key| get(n, "ext", key).map(|v| v / EMU);
+                    let mut text = Placed::new(
+                        Shape::Rect,
+                        x + along("off", "x")? / EMU,
+                        y + along("off", "y")? / EMU,
+                        size("cx")?,
+                        size("cy")?,
+                    );
+                    text.rotation = rotation(Some(n));
+                    text.inset = placed.inset;
+                    text.valign = placed.valign;
+                    Some(text)
+                });
+                let own = own.map(|mut text| {
+                    text.text = std::mem::take(&mut placed.text);
+                    text
+                });
+                out.extend([Some(placed), own].into_iter().flatten().filter(is_drawn));
             }
-            "wgp" | "grpSp" => {
+            "wgp" | "grpSp" | "spTree" | "wpc" | "lockedCanvas" => {
                 let transform = path(node, &["grpSpPr", "xfrm"]);
                 let point = |name: &str, a: &str, b: &str| {
                     transform
@@ -1152,9 +1524,13 @@ impl Reader<'_> {
                 let scale = |size: f64, inner: f64| if inner > 0.0 { size / inner } else { 1.0 };
                 let (sx, sy) = (scale(width, cw), scale(height, ch));
                 for item in node.children().filter(Node::is_element) {
+                    // Without a place of its own, an item takes the whole group.
                     let transform =
                         find(item, "xfrm").filter(|_| !item.has_tag_name_local("grpSpPr"));
-                    let Some(transform) = transform else { continue };
+                    let Some(transform) = transform else {
+                        self.shapes(item, rels, area, out);
+                        continue;
+                    };
                     let pair = |name: &str, a: &str, b: &str| {
                         child(transform, name)
                             .map(|n| {
@@ -1172,159 +1548,6 @@ impl Reader<'_> {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn fill(&self, node: Node) -> Option<Fill> {
-        if let Some(solid) = child(node, "solidFill") {
-            return self.color(solid).map(Fill::Color);
-        }
-        let gradient = child(node, "gradFill")?;
-        let stops: Vec<(String, f64)> = child(gradient, "gsLst")?
-            .children()
-            .filter_map(|n| {
-                Some((
-                    self.color(n)?,
-                    number(attr(n, "pos")).unwrap_or(0.0) / 100_000.0,
-                ))
-            })
-            .take(MAX_STOPS)
-            .collect();
-        let angle = child(gradient, "lin")
-            .and_then(|n| number(attr(n, "ang")))
-            .unwrap_or(0.0);
-        match stops.len() {
-            0 => None,
-            1 => Some(Fill::Color(stops[0].0.clone())),
-            _ => Some(Fill::Gradient(angle / 60_000.0, stops)),
-        }
-    }
-
-    /// Color held by a drawing element, with its lighter and darker variants.
-    fn color(&self, node: Node) -> Option<String> {
-        let color = node.children().find(|n| {
-            n.is_element()
-                && matches!(
-                    n.tag_name().name(),
-                    "srgbClr" | "schemeClr" | "sysClr" | "prstClr"
-                )
-        })?;
-        let ([r, g, b], alpha) = self.color_value(color)?;
-        let mut out = format!("#{r:02x}{g:02x}{b:02x}");
-        if alpha < 1.0 {
-            out.push_str(&format!("{:02x}", (alpha * 255.0) as u8));
-        }
-        Some(out)
-    }
-
-    /// Red, green and blue, then opacity from 0 to 1.
-    fn color_value(&self, color: Node) -> Option<([u8; 3], f64)> {
-        let value = attr(color, "val")?;
-        let base = match color.tag_name().name() {
-            "srgbClr" => hex(value)?,
-            "sysClr" => hex(attr(color, "lastClr")?)?,
-            "prstClr" => match value {
-                "white" => "#ffffff",
-                "black" => "#000000",
-                _ => return None,
-            }
-            .to_string(),
-            _ => {
-                let key = match value {
-                    "tx1" => "dk1",
-                    "tx2" => "dk2",
-                    "bg1" => "lt1",
-                    "bg2" => "lt2",
-                    key => key,
-                };
-                self.theme.colors.get(key)?.clone()
-            }
-        };
-        let mut rgb = [1, 3, 5].map(|i| u8::from_str_radix(&base[i..i + 2], 16).unwrap_or(0));
-        let mut alpha = 1.0;
-        for change in color.children().filter(Node::is_element) {
-            let amount = number(attr(change, "val")).unwrap_or(100_000.0) / 100_000.0;
-            match change.tag_name().name() {
-                "alpha" => alpha = amount,
-                "shade" => rgb = rgb.map(|c| (f64::from(c) * amount) as u8),
-                "tint" => rgb = rgb.map(|c| (255.0 - (255.0 - f64::from(c)) * amount) as u8),
-                "lumMod" => rgb = luminance(rgb, |l| l * amount),
-                "lumOff" => rgb = luminance(rgb, |l| l + amount),
-                _ => {}
-            }
-        }
-        Some((rgb, alpha))
-    }
-
-    /// Older drawings: watermarks, and images of converted documents.
-    fn vml(&mut self, node: Node, rels: &Rels, line: &mut Inline) {
-        for shape in node
-            .descendants()
-            .filter(|n| matches!(n.tag_name().name(), "shape" | "rect"))
-        {
-            if let Some(text) = child(shape, "textpath").and_then(|n| attr(n, "string")) {
-                self.watermark = Some(text.to_string());
-                continue;
-            }
-            let css: HashMap<&str, &str> = attr(shape, "style")
-                .unwrap_or("")
-                .split(';')
-                .filter_map(|rule| rule.split_once(':'))
-                .map(|(k, v)| (k.trim(), v.trim()))
-                .collect();
-            let size = |key: &str| css.get(key).and_then(|v| length(v));
-            let (Some(width), Some(height)) = (size("width"), size("height")) else {
-                continue;
-            };
-            let Some(target) = child(shape, "imagedata")
-                .and_then(|n| attr(n, "id"))
-                .and_then(|id| rels.get(id))
-            else {
-                continue;
-            };
-            let Some(file) = self.images.add(self.package, target) else {
-                continue;
-            };
-            let shape_of = whole_image(file, width, height);
-            let mut image = Placed::new(shape_of, 0.0, 0.0, width, height);
-            let alt = description(attr(shape, "alt"));
-            describe(std::slice::from_mut(&mut image), alt);
-            if css.get("position") != Some(&"absolute") {
-                line.push_shape(image);
-                continue;
-            }
-            let page = &self.page;
-            let place = |side: &str, offset: &str, total: f64, size_: f64, margin: f64| {
-                let relative = css
-                    .get(format!("mso-position-{side}-relative").as_str())
-                    .copied();
-                match css.get(format!("mso-position-{side}").as_str()) {
-                    Some(&"center") => (total - size_) / 2.0,
-                    _ => {
-                        let start = if relative == Some("page") {
-                            0.0
-                        } else {
-                            margin
-                        };
-                        start + size(offset).unwrap_or(0.0)
-                    }
-                }
-            };
-            let x = place(
-                "horizontal",
-                "margin-left",
-                page.width,
-                width,
-                page.margins[3],
-            );
-            let y = place(
-                "vertical",
-                "margin-top",
-                page.height,
-                height,
-                page.margins[0],
-            );
-            line.blocks.push(Block::Placed(Placed { x, y, ..image }));
         }
     }
 
@@ -1358,10 +1581,7 @@ impl Reader<'_> {
             .flat_map(|g| g.children().collect::<Vec<_>>())
             .filter_map(|n| twips(attr(n, "w")))
             .collect();
-        let rows: Vec<Node> = node
-            .children()
-            .filter(|n| n.has_tag_name_local("tr"))
-            .collect();
+        let rows = inside(node, "tr");
         let mut table = Table {
             widths,
             rows: Vec::new(),
@@ -1370,15 +1590,10 @@ impl Reader<'_> {
                 .and_then(|n| twips(attr(n, "w"))),
         };
         for (y, row) in rows.iter().enumerate() {
-            let cells: Vec<Node> = row
-                .children()
-                .flat_map(|n| match child(n, "sdtContent") {
-                    Some(content) => content.children().collect::<Vec<_>>(),
-                    None => vec![n],
-                })
-                .filter(|n| n.has_tag_name_local("tc"))
-                .collect();
+            let cells = inside(*row, "tc");
             let last = cells.len().saturating_sub(1);
+            let (mut column, mut left) = (0usize, 0.0);
+            let outer = self.cell_left;
             let mut line = Vec::new();
             for (x, cell) in cells.iter().enumerate() {
                 let p = child(*cell, "tcPr");
@@ -1400,22 +1615,28 @@ impl Reader<'_> {
                 if y == 0 {
                     fill = fill.or_else(|| look.header_fill.clone());
                 }
+                let span = number(
+                    p.and_then(|p| child(p, "gridSpan"))
+                        .and_then(|n| attr(n, "val")),
+                )
+                .map_or(1, |v| v as usize)
+                .max(1);
+                self.cell_left = outer + left;
+                let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
+                left += own.sum::<f64>();
+                column = column.saturating_add(span);
                 line.push(Cell {
-                    blocks: self.blocks(*cell, rels),
+                    blocks: self.nested(*cell, rels),
                     fill,
                     strokes,
                     valign: valign(
                         p.and_then(|p| child(p, "vAlign"))
                             .and_then(|n| attr(n, "val")),
                     ),
-                    span: number(
-                        p.and_then(|p| child(p, "gridSpan"))
-                            .and_then(|n| attr(n, "val")),
-                    )
-                    .map_or(1, |v| v as usize)
-                    .max(1),
+                    span,
                 });
             }
+            self.cell_left = outer;
             table.rows.push(line);
         }
         self.images.check_table(&mut table);
@@ -1431,12 +1652,102 @@ impl Reader<'_> {
     }
 }
 
+/// Whether the versions of an element are paragraphs or tables.
+fn holds_blocks(node: Node) -> bool {
+    let parts = node.children().flat_map(|n| n.children());
+    let mut names = parts.map(|n| n.tag_name().name());
+    names.any(|name| matches!(name, "p" | "tbl" | "sdt"))
+}
+
+/// Rows of a table or cells of a row, also when a control or a revision holds them.
+fn inside<'a, 'i>(parent: Node<'a, 'i>, name: &str) -> Vec<Node<'a, 'i>> {
+    let mut found = Vec::new();
+    let mut holders = vec![parent.children()];
+    while let Some(nodes) = holders.last_mut() {
+        let Some(node) = nodes.next() else {
+            holders.pop();
+            continue;
+        };
+        if node.has_tag_name_local(name) {
+            found.push(node);
+        } else if [
+            "sdt",
+            "sdtContent",
+            "customXml",
+            "ins",
+            "moveTo",
+            "smartTag",
+        ]
+        .iter()
+        .any(|holder| node.has_tag_name_local(holder))
+        {
+            holders.push(node.children());
+        }
+    }
+    found
+}
+
+/// Fields inside each other. Real ones have two or three levels.
+const MAX_FIELDS: usize = 50;
+
+/// Field being read.
+struct OpenField {
+    /// Its instruction.
+    text: String,
+    /// Index of its first result run.
+    start: usize,
+    /// Whether the result has started.
+    result: bool,
+    /// What a form shows, when it is not a text.
+    form: Option<String>,
+}
+
+/// Value of a box to tick or of a list, in the forms of the first versions of Word.
+fn form_value(data: Node) -> Option<String> {
+    if let Some(tick) = child(data, "checkBox") {
+        let ticked = child(tick, "checked").or_else(|| child(tick, "default"));
+        let ticked = on(ticked) == Some(true);
+        return Some(if ticked { "☒" } else { "☐" }.to_string());
+    }
+    let list = child(data, "ddList")?;
+    let index = child(list, "result").or_else(|| child(list, "default"));
+    let index = index
+        .and_then(|n| attr(n, "val")?.parse().ok())
+        .unwrap_or(0);
+    let mut entries = list
+        .children()
+        .filter(|n| n.has_tag_name_local("listEntry"));
+    Some(attr(entries.nth(index)?, "val")?.to_string())
+}
+
+fn on_value(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true" | "on"))
+}
+
 /// Paragraph being read, and what its next runs depend on.
 struct Text {
     line: Inline,
     base: TextStyle,
-    /// Field being read: instruction and index of its first result run.
-    field: Option<(String, usize)>,
+    /// Look of the current run.
+    style: TextStyle,
+    /// Fields being read, each one inside the previous one.
+    fields: Vec<OpenField>,
+}
+
+impl Text {
+    fn new(line: Inline, base: TextStyle) -> Self {
+        Text {
+            line,
+            style: base.clone(),
+            base,
+            fields: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, text: &str, style: &TextStyle) {
+        let run = Run::Text(text.to_string(), style.clone());
+        self.line.par.runs.push(run);
+    }
 }
 
 /// Replaces the runs from `start` with a field that keeps their look.
@@ -1532,7 +1843,7 @@ fn rotation(transform: Option<Node>) -> f64 {
     number(transform.and_then(|n| attr(n, "rot"))).unwrap_or(0.0) / 60_000.0
 }
 
-fn geometry(properties: Option<Node>, side: f64) -> Shape {
+fn geometry(properties: Option<Node>, width: f64, height: f64) -> Shape {
     if let Some(custom) = properties.and_then(|p| path(p, &["custGeom", "pathLst", "path"])) {
         let get = |key| number(attr(custom, key)).filter(|v| *v > 0.0);
         let (Some(w), Some(h)) = (get("w"), get("h")) else {
@@ -1560,7 +1871,16 @@ fn geometry(properties: Option<Node>, side: f64) -> Shape {
         .and_then(|p| child(p, "prstGeom"))
         .and_then(|n| attr(n, "prst"))
         .unwrap_or("rect");
-    known_shape(preset, side).unwrap_or(Shape::Rect)
+    let handles = properties.and_then(|p| path(p, &["prstGeom", "avLst"]));
+    let handle = |name: &str| {
+        let mut handles = handles?.children();
+        let handle = handles.find(|n| attr(*n, "name") == Some(name))?;
+        number(attr(handle, "fmla")?.strip_prefix("val ")).map(|v| v / 100_000.0)
+    };
+    let shape = preset::outline(preset, handle, width, height);
+    shape
+        .or_else(|| known_shape(preset, width.min(height)))
+        .unwrap_or(Shape::Rect)
 }
 
 /// Top, right, bottom, left, inner horizontal, inner vertical.
@@ -1574,41 +1894,6 @@ fn table_borders(node: Option<Node>) -> [Stroke; 6] {
         get("insideH", "insideH"),
         get("insideV", "insideV"),
     ]
-}
-
-/// Changes the luminance of a color, as Office does for theme variants.
-fn luminance(rgb: [u8; 3], change: impl Fn(f64) -> f64) -> [u8; 3] {
-    let [r, g, b] = rgb.map(|c| f64::from(c) / 255.0);
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    let d = max - min;
-    let s = if d == 0.0 {
-        0.0
-    } else {
-        d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6)
-    };
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        (b - r) / d + 2.0
-    } else {
-        (r - g) / d + 4.0
-    };
-    let l = change(l).clamp(0.0, 1.0);
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match h as u8 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    [r, g, b].map(|v| ((v + m) * 255.0).round() as u8)
 }
 
 /// Fonts embedded in the document. Their first 32 bytes are masked with a key.

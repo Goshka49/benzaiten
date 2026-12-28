@@ -7,9 +7,11 @@ use clap::Parser;
 use md2pdf::{prepare, run, Args};
 
 const W: &str =
-    "xmlns:w=\"w\" xmlns:r=\"r\" xmlns:v=\"v\" xmlns:wp=\"p\" xmlns:a=\"a\" xmlns:wps=\"s\"";
+    "xmlns:w=\"w\" xmlns:r=\"r\" xmlns:v=\"v\" xmlns:wp=\"p\" xmlns:a=\"a\" xmlns:wps=\"s\" \
+     xmlns:c=\"c\" xmlns:dgm=\"dgm\" xmlns:dsp=\"dsp\"";
 const O: &str = "xmlns:office=\"o\" xmlns:style=\"s\" xmlns:text=\"t\" xmlns:fo=\"f\" \
-     xmlns:table=\"b\" xmlns:draw=\"d\" xmlns:svg=\"v\" xmlns:xlink=\"x\"";
+     xmlns:table=\"b\" xmlns:draw=\"d\" xmlns:svg=\"v\" xmlns:xlink=\"x\" \
+     xmlns:chart=\"c\"";
 const PAGE_BREAK: &str = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
 const BODY: &str = "<w:p><w:pPr><w:pStyle w:val=\"H\"/></w:pPr><w:r><w:t>Part</w:t></w:r></w:p>";
 
@@ -679,4 +681,254 @@ fn descriptions_of_images_stay_texts() {
     assert!(page.contains("alt: \"#panic(1)"), "{page}");
     assert!(page.len() < 5000);
     assert!(render(dir.path()).contains("End"));
+}
+
+/// Graphic in the text of a Word document.
+fn graphic(inside: &str) -> String {
+    format!(
+        "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"4000000\" cy=\"2000000\"/><a:graphic>\
+         <a:graphicData>{inside}</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+    )
+}
+
+/// Word document whose last page holds this graphic, which can use the part `x`.
+fn with_graphic(dir: &Path, inside: &str, part: &str) -> PathBuf {
+    let link = "<Relationship Id=\"x\" Type=\"x/x\" Target=\"x.xml\"/>";
+    let body = format!("{BODY}{PAGE_BREAK}{inside}<w:p><w:r><w:t>Last</w:t></w:r></w:p>");
+    word_with(dir, &body, "", link, &[("word/x.xml", part.as_bytes())])
+}
+
+const CHART: &str = "<c:chart r:id=\"x\"/>";
+
+/// Chart with these series and this content in the axis of the values.
+fn chart(kind: &str, series: &str, axis: &str) -> String {
+    format!(
+        "<c:chartSpace {W}><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>{EVIL}&lt;/text&gt;</a:t></a:r></a:p>\
+         </c:rich></c:tx></c:title><c:plotArea><c:{kind}>{series}<c:axId val=\"1\"/><c:axId val=\"2\"/>\
+         </c:{kind}><c:catAx><c:axId val=\"1\"/></c:catAx><c:valAx><c:axId val=\"2\"/>{axis}</c:valAx>\
+         </c:plotArea><c:legend/></c:chart></c:chartSpace>"
+    )
+}
+
+const KINDS: [&str; 9] = [
+    "barChart",
+    "lineChart",
+    "areaChart",
+    "pieChart",
+    "doughnutChart",
+    "scatterChart",
+    "bubbleChart",
+    "radarChart",
+    "stockChart",
+];
+
+#[test]
+fn odd_values_of_charts_give_a_valid_drawing() {
+    let dir = tempfile::tempdir().unwrap();
+    let points: String = [
+        "NaN", "inf", "-inf", "1e308", "-1e99", "1e99", "1e-300", "", "x", "-5",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, v)| format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>"))
+    .collect();
+    let far = "<c:pt idx=\"4294967295\"><c:v>1</c:v></c:pt><c:pt idx=\"-1\"><c:v>2</c:v></c:pt>";
+    let cache = |tag: &str, points: &str| {
+        format!(
+            "<c:{tag}><c:numRef><c:numCache><c:formatCode>{}\"&lt;b&gt;\"0{}</c:formatCode>\
+             <c:ptCount val=\"4000000000\"/>{points}</c:numCache></c:numRef></c:{tag}>",
+            "[".repeat(9),
+            ",".repeat(500)
+        )
+    };
+    let series = |points: &str| {
+        format!(
+            "<c:ser><c:tx><c:v>\"&gt;&lt;script&gt;{EVIL}</c:v></c:tx><c:spPr><a:solidFill>\
+             <a:srgbClr val=\"&quot;/&gt;&lt;x\"/></a:solidFill><a:ln w=\"-1e40\"/></c:spPr>\
+             <c:explosion val=\"1e30\"/><c:dLbls><c:txPr><a:p><a:pPr><a:defRPr sz=\"1e30\">\
+             <a:latin typeface=\"&quot;&gt;&lt;y\"/></a:defRPr></a:pPr></a:p></c:txPr><c:showVal val=\"1\"/>\
+             </c:dLbls>{}{}{}{}</c:ser>",
+            cache("val", points),
+            cache("xVal", points),
+            cache("yVal", points),
+            cache("bubbleSize", points),
+        )
+    };
+    let axes = [
+        "<c:scaling><c:min val=\"0\"/><c:max val=\"1e90\"/></c:scaling><c:majorUnit val=\"1e-90\"/>",
+        "<c:scaling><c:logBase val=\"0\"/><c:min val=\"-9\"/><c:max val=\"-9\"/></c:scaling>",
+        "<c:scaling><c:orientation val=\"maxMin\"/><c:min val=\"5\"/><c:max val=\"-5\"/></c:scaling>\
+         <c:majorUnit val=\"NaN\"/>",
+    ];
+    let mut drawn = 0;
+    for kind in KINDS {
+        for axis in axes {
+            for points in [&points, far, ""] {
+                let part = chart(kind, &series(points), axis);
+                let model = with_graphic(dir.path(), &graphic(CHART), &part);
+                let folder = try_import(dir.path(), &model).unwrap();
+                let file = folder.join("images/chart-1.svg");
+                if let Ok(svg) = std::fs::read_to_string(file) {
+                    drawn += 1;
+                    let doc = roxmltree::Document::parse(&svg).unwrap();
+                    let names = doc.descendants().filter(|n| n.is_element());
+                    for node in names {
+                        let name = node.tag_name().name();
+                        assert!(!["script", "x", "y", "b"].contains(&name), "{svg}");
+                    }
+                    assert!(!svg.contains("NaN") && !svg.contains("inf\""), "{svg}");
+                    assert!(svg.len() < 200_000, "{kind}: {}", svg.len());
+                }
+                assert!(render(dir.path()).contains("Last"));
+                std::fs::remove_dir_all(folder).unwrap();
+            }
+        }
+    }
+    assert!(drawn >= KINDS.len() * axes.len(), "{drawn}");
+}
+
+#[test]
+fn large_charts_and_diagrams_take_a_short_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = std::time::Instant::now();
+    let import = |model: &Path| {
+        let folder = try_import(dir.path(), model).unwrap();
+        let size: u64 = std::fs::read_dir(folder.join("images")).map_or(0, |files| {
+            files.map(|f| f.unwrap().metadata().unwrap().len()).sum()
+        });
+        std::fs::remove_dir_all(folder).unwrap();
+        let time = start.elapsed().as_secs();
+        assert!(time < 60, "{time} seconds");
+        size
+    };
+    // Many series and points, in a chart shown many times.
+    let points: String = (0..6000)
+        .map(|i| format!("<c:pt idx=\"{i}\"><c:v>{}</c:v></c:pt>", i % 97))
+        .collect();
+    let long = format!(
+        "<c:ser><c:val><c:numRef><c:numCache>{points}</c:numCache></c:numRef></c:val></c:ser>"
+    );
+    let short = "<c:ser><c:dLbls><c:showVal val=\"1\"/></c:dLbls><c:val><c:numLit><c:pt idx=\"0\">\
+         <c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>";
+    for kind in KINDS {
+        for series in [long.repeat(20), short.repeat(20_000)] {
+            let model = with_graphic(dir.path(), &graphic(CHART), &chart(kind, &series, ""));
+            assert!(import(&model) < 5_000_000, "{kind}");
+        }
+    }
+    let part = chart("lineChart", &long.repeat(4), "");
+    let model = with_graphic(dir.path(), &graphic(CHART).repeat(2000), &part);
+    refused(dir.path(), &model, "too complex");
+    let part = chart("lineChart", short, "");
+    let model = with_graphic(dir.path(), &graphic(CHART).repeat(2000), &part);
+    assert!(import(&model) < 1_000_000);
+
+    // A diagram whose points lead to themselves, and one with many points.
+    let point = |id: usize| {
+        format!("<dgm:pt modelId=\"{id}\"><dgm:t><a:p><a:r><a:t>{EVIL}</a:t></a:r></a:p></dgm:t></dgm:pt>")
+    };
+    let link = |from: usize, to: usize| {
+        format!("<dgm:cxn srcId=\"{from}\" destId=\"{to}\" srcOrd=\"0\"/>")
+    };
+    let data = |points: String, links: String| {
+        format!(
+            "<dgm:dataModel {W}><dgm:ptLst><dgm:pt modelId=\"0\" type=\"doc\"/>{points}</dgm:ptLst>\
+             <dgm:cxnLst>{links}</dgm:cxnLst><dgm:extLst><a:ext><dsp:dataModelExt relId=\"x\"/></a:ext>\
+             </dgm:extLst></dgm:dataModel>"
+        )
+    };
+    let ids = "<dgm:relIds r:dm=\"x\"/>";
+    let looped = data(
+        (1..4).map(point).collect(),
+        [(0, 1), (1, 2), (2, 1), (2, 0), (2, 2), (2, 3)]
+            .map(|(a, b)| link(a, b))
+            .concat(),
+    );
+    let deep = data(
+        (1..20_000).map(point).collect(),
+        (1..20_000).map(|i| link(i - 1, i)).collect(),
+    );
+    let model = with_graphic(dir.path(), &graphic(ids).repeat(20), &deep);
+    refused(dir.path(), &model, "too complex");
+    for (part, count) in [(looped, 20), (deep, 1)] {
+        let model = with_graphic(dir.path(), &graphic(ids).repeat(count), &part);
+        try_import(dir.path(), &model).unwrap();
+        let text = render(dir.path());
+        assert!(text.contains("#panic(1) ] }"), "{text}");
+        std::fs::remove_dir_all(dir.path().join("brand")).unwrap();
+        assert!(start.elapsed().as_secs() < 60);
+    }
+}
+
+#[test]
+fn odd_charts_of_libreoffice_give_a_valid_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = std::time::Instant::now();
+    let cell =
+        "<table:table-cell table:number-columns-repeated=\"4000000000\" office:value=\"7\"/>";
+    for (address, class) in [
+        ("t.$A$1:.$XFD$4000000000", "chart:bar"),
+        (
+            "t.$ZZZZZZZZZZZZZZZZ$99999999999999999999:.$A$0",
+            "chart:circle",
+        ),
+        ("$$$...:::", "chart:&quot;)#panic(2)"),
+    ] {
+        let series = format!(
+            "<chart:series chart:values-cell-range-address=\"{address}\" \
+             chart:label-cell-address=\"{address}\"/>"
+        );
+        let object = format!(
+            "<office:document-content {O}><office:body><office:chart><chart:chart chart:class=\"{class}\">\
+             <chart:title><text:p>{EVIL}</text:p></chart:title><chart:plot-area>{}</chart:plot-area>\
+             <table:table><table:table-row table:number-rows-repeated=\"4000000000\">{}\
+             </table:table-row></table:table></chart:chart></office:chart></office:body>\
+             </office:document-content>",
+            series.repeat(500),
+            cell.repeat(50)
+        );
+        let body = format!(
+            "<text:h text:outline-level=\"1\">A</text:h><text:soft-page-break/><text:p>{}Last</text:p>",
+            "<draw:frame svg:width=\"8cm\" svg:height=\"5cm\"><draw:object xlink:href=\"./O\"/></draw:frame>"
+                .repeat(150)
+        );
+        // An object that holds itself.
+        let holder = format!("<office:x {O}>{body}</office:x>");
+        for part in [&object, &holder] {
+            let model = libre(dir.path(), "", &body, &[("O/content.xml", part.as_bytes())]);
+            let folder = try_import(dir.path(), &model).unwrap();
+            assert!(render(dir.path()).contains("Last"));
+            std::fs::remove_dir_all(folder).unwrap();
+            assert!(start.elapsed().as_secs() < 60);
+        }
+    }
+}
+
+#[test]
+fn nested_fields_and_notes_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let start = std::time::Instant::now();
+    let mark = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let code = "<w:r><w:instrText>IF </w:instrText></w:r>";
+    let fields = format!(
+        "{}{}",
+        format!("{}{code}", mark("begin")).repeat(50_000),
+        mark("end").repeat(70_000)
+    );
+    // A note that calls itself, many times.
+    let call = "<w:r><w:footnoteReference w:id=\"1\"/></w:r>";
+    let notes = format!(
+        "<w:footnotes {W}><w:footnote w:id=\"1\"><w:p>{}</w:p></w:footnote></w:footnotes>",
+        call.repeat(100)
+    );
+    let body = format!(
+        "{BODY}{PAGE_BREAK}<w:p>{fields}{}<w:r><w:t>Last</w:t></w:r></w:p>",
+        call.repeat(100)
+    );
+    let link = "<Relationship Id=\"n\" Type=\"x/footnotes\" Target=\"notes.xml\"/>";
+    let parts: &[(&str, &[u8])] = &[("word/notes.xml", notes.as_bytes())];
+    let model = word_with(dir.path(), &body, "", link, parts);
+    try_import(dir.path(), &model).unwrap();
+    assert!(render(dir.path()).contains("Last"));
+    assert!(start.elapsed().as_secs() < 60);
 }
