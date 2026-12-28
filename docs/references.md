@@ -74,7 +74,7 @@ figures:
   tables-list: true       # list of tables after it
   numbering: "1"          # pattern such as "A" or "I"; false removes the numbers
   position: bottom        # caption of the images: top or bottom
-  table-position: top     # caption of the tables
+  table-position: top     # caption of the tables (default: above in `report`, below in `default`)
   caption:                # text of the captions
     size: 9pt
     color: "#1f5fa8"
