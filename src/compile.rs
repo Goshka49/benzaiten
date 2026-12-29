@@ -19,6 +19,7 @@ pub use typst_layout::PagedDocument;
 use typst_pdf::pdf;
 
 use crate::access::{Access, Refusal};
+use crate::check;
 use crate::disk;
 use crate::document::Document;
 use crate::source::{self, Use};
@@ -185,7 +186,13 @@ impl World for MdWorld {
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.read(id)
+        let data = self.read(id)?;
+        // The code of a template can show any file. The library tells what is wrong
+        // with those that are only damaged.
+        match check::file(id.get().vpath().get_with_slash(), &data) {
+            Ok(()) | Err(check::Problem::Broken) => Ok(data),
+            Err(problem) => Err(FileError::Other(Some(problem.message().into()))),
+        }
     }
 
     fn font(&self, index: usize) -> Option<Font> {

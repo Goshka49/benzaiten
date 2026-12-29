@@ -5,17 +5,17 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use roxmltree::{Document, ParsingOptions};
 use typst::foundations::Bytes;
-use typst::visualize::{ExchangeFormat, SvgImage};
+use typst::visualize::{ExchangeFormat, VectorFormat};
 
 use super::metafile;
 use super::model::Table;
 use super::package::{
-    is_deeper, is_reasonable, Package, MAX_COLUMNS, MAX_DEPTH, MAX_DRAWINGS, MAX_DRAWING_TIME,
-    MAX_DRAWN, MAX_IMAGE, MAX_IMAGES, MAX_NAME, MAX_PIXELS,
+    Package, MAX_COLUMNS, MAX_DRAWINGS, MAX_DRAWING_TIME, MAX_DRAWN, MAX_IMAGE, MAX_IMAGES,
+    MAX_NAME, MAX_PIXELS,
 };
 use super::xml::clean;
+use crate::check;
 
 /// Start of the paths of the charts, which are never the logo.
 pub(super) const CHARTS: &str = "images/chart-";
@@ -224,24 +224,13 @@ fn extension(data: &[u8], read: &mut u64) -> Option<&'static str> {
 /// Whether Typst can display this SVG. One that shows another file cannot be: this
 /// file is not in the template.
 fn is_svg(data: &[u8]) -> bool {
-    let options = ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
+    // One that is compressed is not known by its content.
+    let is_text = std::str::from_utf8(data).is_ok();
+    let shows_file = || {
+        let shown = check::addresses(data, check::IMAGES);
+        shown.iter().any(|address| check::is_file(address))
     };
-    let text = std::str::from_utf8(data).unwrap_or_default();
-    if !is_reasonable(text) {
-        return false;
-    }
-    let Ok(doc) = Document::parse_with_options(text, options) else {
-        return false;
-    };
-    let shows_file = doc
-        .descendants()
-        .filter(|n| matches!(n.tag_name().name(), "image" | "feImage"))
-        .flat_map(|n| n.attributes())
-        .filter(|a| a.name() == "href")
-        .any(|a| !a.value().starts_with('#') && !a.value().starts_with("data:"));
-    !shows_file && !is_deeper(&doc, MAX_DEPTH) && SvgImage::new(Bytes::new(data.to_vec())).is_ok()
+    is_text && check::vector(VectorFormat::Svg, &Bytes::new(data.to_vec())).is_ok() && !shows_file()
 }
 
 /// `None` when the image cannot be read, or would take too much memory.

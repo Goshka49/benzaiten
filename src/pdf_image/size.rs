@@ -7,10 +7,12 @@ use std::time::Instant;
 
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use hayro_svg::hayro_interpret::hayro_syntax::object::{
-    Array, Dict, MaybeRef, ObjRef, Object, Stream,
+    Array, Dict, MaybeRef, Name, Number, ObjRef, Object, Stream,
 };
 use hayro_svg::hayro_interpret::hayro_syntax::page::Page;
 use hayro_svg::hayro_interpret::hayro_syntax::Filter;
+
+use crate::check::{is_deep, is_deep_image};
 
 use super::{Problem, MAX_PIXELS, TOO_COMPLEX, TOO_LONG};
 
@@ -64,6 +66,22 @@ pub fn check(page: &Page, end: Instant) -> Result<bool, Problem> {
             }
             Object::Stream(stream) => {
                 left = left.checked_sub(decoded(stream)?).ok_or(TOO_COMPLEX)?;
+                // Any of them could be the code of a drawing.
+                let is_image = |filter: &Filter| {
+                    use Filter::{CcittFaxDecode, DctDecode, Jbig2Decode, JpxDecode};
+                    matches!(filter, CcittFaxDecode | DctDecode | Jbig2Decode | JpxDecode)
+                };
+                if !stream.filters().iter().any(is_image) {
+                    let content = stream.decoded().unwrap_or_default();
+                    let kind = stream.dict().get::<Name>("Subtype");
+                    let is_nested = match kind.is_some_and(|kind| kind.as_ref() == b"Image") {
+                        true => is_deep_image(&content),
+                        false => is_deep(&content),
+                    };
+                    if is_nested {
+                        return Err(TOO_COMPLEX);
+                    }
+                }
                 follow_entries(page, &mut seen, stream.dict(), &mut found);
             }
             _ => {}
@@ -111,9 +129,12 @@ fn follow_entries<'a>(
 /// and the most that it can be for the others.
 pub fn decoded(stream: &Stream) -> Result<usize, Problem> {
     let dict = stream.dict();
+    // The library cuts those that are too large: they are kept as they are.
     let number = |dict: &Dict, long: &str, short: &str| {
-        let number = dict.get::<u32>(long).or_else(|| dict.get::<u32>(short));
-        number.map(u64::from)
+        let number = dict
+            .get::<Number>(long)
+            .or_else(|| dict.get::<Number>(short));
+        number.map(|number| u64::try_from(number.as_i64()).unwrap_or(0))
     };
     let width = number(dict, "Width", "W");
     let height = number(dict, "Height", "H");
@@ -123,12 +144,15 @@ pub fn decoded(stream: &Stream) -> Result<usize, Problem> {
     let raw = stream.raw_data();
     // Those of a fax. Without any height, its data tells it.
     let (mut columns, mut rows) = (1728, height.unwrap_or(0));
+    // The content is changed again, after it is decoded.
+    let mut is_changed = false;
     for key in ["DecodeParms", "DP"] {
         let one = dict.get::<Dict>(key).into_iter();
         let several = dict.get::<Array>(key).into_iter();
         for params in one.chain(several.flat_map(|all| all.iter::<Dict>())) {
             columns = columns.max(number(&params, "Columns", "Columns").unwrap_or(0));
             rows = rows.max(number(&params, "Rows", "Rows").unwrap_or(0));
+            is_changed |= number(&params, "Predictor", "Predictor").unwrap_or(1) > 1;
         }
     }
     if columns > MAX_PIXELS {
@@ -145,9 +169,10 @@ pub fn decoded(stream: &Stream) -> Result<usize, Problem> {
         let content = match filter {
             Filter::AsciiHexDecode => Some(from_hex(&data)),
             Filter::Ascii85Decode => Some(from_ascii85(&data)),
-            Filter::FlateDecode if known => Some(inflate(&data)?),
+            Filter::FlateDecode if known => inflate(&data)?,
             _ => None,
         };
+        let is_exact = !(is_changed && matches!(filter, Filter::FlateDecode));
         size = match filter {
             Filter::AsciiHexDecode | Filter::Ascii85Decode => size,
             Filter::FlateDecode => size.saturating_mul(1032),
@@ -174,6 +199,7 @@ pub fn decoded(stream: &Stream) -> Result<usize, Problem> {
             Some(content) => {
                 size = content.len();
                 data = Cow::Owned(content);
+                known = is_exact;
             }
             None => known = false,
         }
@@ -184,23 +210,28 @@ pub fn decoded(stream: &Stream) -> Result<usize, Problem> {
     Ok(size)
 }
 
-fn inflate(data: &[u8]) -> Result<Vec<u8>, Problem> {
+/// `None` when the library would guess what a damaged content is.
+fn inflate(data: &[u8]) -> Result<Option<Vec<u8>>, Problem> {
     // The first bytes tell whether there is a header, that some files forget.
     let has_header = matches!(data, [a, b, ..] if a & 0x0f == 8 && (u16::from(*a) << 8 | u16::from(*b)) % 31 == 0);
-    let limit = MAX_DATA as u64 + 1;
-    let mut content = Vec::new();
-    // The start of a damaged content is used too.
-    let _ = if has_header {
-        ZlibDecoder::new(data).take(limit).read_to_end(&mut content)
-    } else {
-        DeflateDecoder::new(data)
-            .take(limit)
-            .read_to_end(&mut content)
-    };
-    if content.len() > MAX_DATA {
-        return Err(TOO_COMPLEX);
+    // The checksum at the end can be wrong.
+    let raw = if has_header { &data[2..] } else { data };
+    let tries: [Box<dyn Read>; 3] = [
+        Box::new(ZlibDecoder::new(data)),
+        Box::new(DeflateDecoder::new(data)),
+        Box::new(DeflateDecoder::new(raw)),
+    ];
+    for decoder in tries {
+        let mut content = Vec::new();
+        let result = decoder.take(MAX_DATA as u64 + 1).read_to_end(&mut content);
+        if content.len() > MAX_DATA {
+            return Err(TOO_COMPLEX);
+        }
+        if result.is_ok() {
+            return Ok(Some(content));
+        }
     }
-    Ok(content)
+    Ok(None)
 }
 
 fn from_hex(data: &[u8]) -> Vec<u8> {
@@ -345,10 +376,7 @@ mod tests {
         let data = encoder.finish().unwrap();
         assert!(data.len() < 1_000_000);
         assert_eq!(inflate(&data), Err(TOO_COMPLEX));
-        assert_eq!(
-            inflate(b"not compressed").map(|data| data.len() < 1000),
-            Ok(true)
-        );
+        assert_eq!(inflate(b"\x78\x9cnot compressed"), Ok(None));
     }
 
     #[test]

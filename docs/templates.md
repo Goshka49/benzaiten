@@ -129,6 +129,8 @@ header, footer, watermark, page background, cover and last page.
   converted to SVG. Simple logos and drawings look the same. Their texts use the
   fonts installed on your computer, and some effects are only close: if the result
   is not right, save the image as SVG or PNG in the model.
+- **Parts that cannot be read**: a damaged header, footer, note or list of the model
+  is left out, and a note gives its name.
 - **Descriptions**: the alternative texts of the images of the cover and last page
   are kept. An image without one is marked as a decoration, as [accessible PDF
   files](pdf-standards.md) require.

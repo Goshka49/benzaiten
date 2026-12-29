@@ -182,7 +182,13 @@ pub fn read(package: &mut Package) -> Result<Model> {
         Heading { text, par }
     });
     if let Some(xml) = numbering_xml {
-        if let Ok(doc) = reader.package.parse(&xml) {
+        let doc = reader.package.parse(&xml);
+        if doc.is_err() {
+            reader
+                .package
+                .leave_out(target("numbering").unwrap_or_default());
+        }
+        if let Ok(doc) = doc {
             let numbering = Numbering::new(&doc);
             model.numbering = reader.heading_numbering(&numbering);
             model.lists = reader.lists(&numbering, model.adds_spaces);
@@ -218,10 +224,12 @@ pub fn read(package: &mut Package) -> Result<Model> {
     model.files = std::mem::take(&mut reader.images.files);
     model.warnings = std::mem::take(&mut reader.images.warnings);
     if let Some(xml) = fonts_xml {
-        let rels = relations(reader.package, target("fontTable").unwrap_or_default());
-        model
-            .files
-            .extend(embedded_fonts(reader.package, &xml, &rels));
+        let table = target("fontTable").unwrap_or_default();
+        let rels = relations(reader.package, table);
+        match embedded_fonts(reader.package, &xml, &rels) {
+            Some(fonts) => model.files.extend(fonts),
+            None => reader.package.leave_out(table),
+        }
     }
     Ok(model)
 }
@@ -232,10 +240,12 @@ fn relations(package: &mut Package, part: &str) -> Rels {
     let mut rels = Rels::new();
     // The document can be at the root of the file.
     let path = format!("{dir}/_rels/{name}.rels");
-    let Some(xml) = package.text(path.trim_start_matches('/')) else {
+    let path = path.trim_start_matches('/');
+    let Some(xml) = package.text(path) else {
         return rels;
     };
     let Ok(doc) = package.parse(&xml) else {
+        package.leave_out(path);
         return rels;
     };
     for rel in doc.descendants() {
@@ -531,7 +541,10 @@ impl Reader<'_> {
     fn read_properties(&mut self, model: &mut Model) {
         let mut get = |part: &str, key: &str| {
             let xml = self.package.text(part)?;
-            let doc = self.package.parse(&xml).ok()?;
+            let Ok(doc) = self.package.parse(&xml) else {
+                self.package.leave_out(part);
+                return None;
+            };
             let text = find(doc.root(), key)?.text()?.trim().to_string();
             (!text.is_empty()).then_some(text)
         };
@@ -679,7 +692,11 @@ impl Reader<'_> {
                     .attributes()
                     .find(|a| a.name() == "id")
                     .and_then(|a| rels.get(a.value()));
-                let Some(target) = target else { continue };
+                let Some(target) = target else {
+                    let name = if header { "header" } else { "footer" };
+                    self.package.leave_out(name);
+                    continue;
+                };
                 let blocks = self.part(target);
                 let entry = parts.entry(kind).or_default();
                 if header {
@@ -762,10 +779,13 @@ impl Reader<'_> {
     /// Blocks of a header or footer part.
     fn part(&mut self, target: &str) -> Vec<Block> {
         let Some(xml) = self.package.text(target) else {
+            // The document asks for it, even if it is not in the file.
+            self.package.leave_out(target);
             return Vec::new();
         };
         let rels = relations(self.package, target);
         let Ok(doc) = self.package.parse(&xml) else {
+            self.package.leave_out(target);
             return Vec::new();
         };
         let mut blocks = self.blocks(doc.root_element(), &rels);
@@ -775,11 +795,16 @@ impl Reader<'_> {
 
     /// Reads the texts of the footnotes or of the endnotes.
     fn read_notes(&mut self, target: &str, kind: char) {
+        if target.is_empty() {
+            return;
+        }
         let Some(xml) = self.package.text(target) else {
+            self.package.leave_out(target);
             return;
         };
         let rels = relations(self.package, target);
         let Ok(doc) = self.package.parse(&xml) else {
+            self.package.leave_out(target);
             return;
         };
         for note in doc.root_element().children().filter(Node::is_element) {
@@ -1897,10 +1922,8 @@ fn table_borders(node: Option<Node>) -> [Stroke; 6] {
 }
 
 /// Fonts embedded in the document. Their first 32 bytes are masked with a key.
-fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Vec<(String, Vec<u8>)> {
-    let Ok(doc) = package.parse(xml) else {
-        return Vec::new();
-    };
+fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Option<Vec<(String, Vec<u8>)>> {
+    let doc = package.parse(xml).ok()?;
     let mut fonts = Vec::new();
     for font in doc.descendants().filter(|n| n.has_tag_name_local("font")) {
         let name = attr(font, "name").and_then(slug).unwrap_or_default();
@@ -1930,7 +1953,7 @@ fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Vec<(String,
             fonts.push((format!("fonts/{name}-{}.ttf", kind.to_lowercase()), data));
         }
     }
-    fonts
+    Some(fonts)
 }
 
 trait LocalName {
