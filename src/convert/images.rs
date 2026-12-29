@@ -113,6 +113,9 @@ impl<'e> TypstWriter<'_, 'e> {
         let access = self.opts.access.with(&self.opts.base_dir);
         let (source, path) = self.image_path(&image.dest, &access)?;
         check_image(&source, &path, &access)?;
+        if !self.files.contains(&path) {
+            self.files.extend(image_files(&path, &access));
+        }
         Ok(Found {
             source: format!("\"{}\"", escape_string(&source)),
             size: imagesize::size(path).ok().map(|s| (s.width, s.height)),
@@ -597,6 +600,42 @@ fn check_svg(
         return Err(UNREADABLE);
     }
     Ok(())
+}
+
+/// Files that Typst reads to show an image that was checked: its own, and those that
+/// an SVG shows.
+pub(crate) fn image_files(path: &Path, access: &Access) -> Vec<PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    let ext = path.extension().map(|ext| ext.to_ascii_lowercase());
+    let ext = ext.as_deref().and_then(|ext| ext.to_str()).unwrap_or("");
+    if matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp" | "pdf") {
+        return files;
+    }
+    let Ok(data) = disk::read(path) else {
+        return files;
+    };
+    let text = inflate(&data).unwrap_or_default();
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let text = std::str::from_utf8(&text).unwrap_or_default();
+    let Ok(document) = roxmltree::Document::parse_with_options(text, options) else {
+        return files;
+    };
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let nodes = document
+        .descendants()
+        .filter(|node| matches!(node.tag_name().name(), "image" | "feImage"));
+    for address in nodes.flat_map(|node| node.attributes()) {
+        let shown = address.value().trim_start();
+        if address.name() == "href" && strip_scheme(shown, "data:").is_none() {
+            let shown = shown.strip_prefix("file://").unwrap_or(shown);
+            let shown = access.resolve(&folder.join(shown)).ok();
+            files.extend(shown.filter(|file| file.is_file()));
+        }
+    }
+    files
 }
 
 /// Content of an SVG that can be compressed. A few bytes can hold gigabytes.

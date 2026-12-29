@@ -11,7 +11,7 @@ use crate::{compile, remote, template::Template};
 use icu_segmenter::LineSegmenter;
 use pulldown_cmark::{Alignment, Options, Parser};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -34,8 +34,8 @@ pub use bibliography::Citation;
 use bibliography::{cited, drop_broken, has_citation, limit_citations, read_citations, SourceList};
 pub use chapters::{convert_chapters, Chapter};
 use code::*;
-pub(crate) use images::check_image;
 use images::*;
+pub(crate) use images::{check_image, image_files};
 use math::read_formulas;
 use mermaid::is_mermaid;
 use tables::*;
@@ -112,6 +112,8 @@ pub struct ConvertResult {
     pub lines: Vec<(usize, usize)>,
     /// Typst probe of each block to measure, in document order.
     pub probes: Vec<String>,
+    /// Files of the disk that the images need, by their canonical path.
+    pub files: BTreeSet<PathBuf>,
 }
 
 /// Converts Markdown to Typst markup without measurements: everything is
@@ -385,6 +387,8 @@ struct TypstWriter<'a, 'e> {
     zone: Option<(Zone, usize)>,
     layouts: &'a [BlockLayout],
     probes: Vec<String>,
+    /// See `ConvertResult`.
+    files: BTreeSet<PathBuf>,
     /// Start of the headings just written: they follow the wide block they
     /// introduce onto its landscape page.
     headings_at: Option<usize>,
@@ -453,6 +457,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             opened: Vec::new(),
             before_math: Vec::new(),
             searched: HashMap::new(),
+            files: BTreeSet::new(),
             number_of: None,
             table_caption: None,
             figure_caption: None,
@@ -518,6 +523,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
     /// Notes the line of what comes next.
     fn mark(&mut self) {
         self.out.push_str(&format!("{MARK}{}{MARK}", self.line));
+            files: self.files,
     }
 
     /// Prepares the place of a block, after a blank line if needed, with the

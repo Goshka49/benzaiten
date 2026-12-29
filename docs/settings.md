@@ -98,11 +98,18 @@ code reads nothing else. A link that leads outside does not count as inside. In 
 same way, a PDF is not written through a link that leaves its folder, unless
 `--output` names it.
 
+A page (`cover`, `last-page`, `header`...) of an `md2pdf.yaml` in a parent folder does
+not open this folder to the documents: only the page and the files that it names can be
+read. In a `.typ` page, write the names of these files in full, such as
+`image("images/logo.png")`: a name that the code puts together is not found.
+
 To use a shared folder, such as `../images`, allow it:
 
 ```bash
 md2pdf docs/guide.md --allow images
 ```
+
+A folder that does not exist gives a warning.
 
 For all your documents, list the folders in the `md2pdf.yaml` of the
 [storage folder](#storage-folder). This key is ignored anywhere else:

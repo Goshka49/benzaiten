@@ -327,13 +327,15 @@ fn allowed_folders(
     user_config: &mut Metadata,
     user_dir: &Path,
     warnings: &mut Vec<String>,
-) -> Result<Vec<PathBuf>> {
+) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     for folder in &options.allow {
-        if !folder.is_dir() {
-            bail!("--allow: folder not found: {}", folder.display());
+        // A folder of a removed disk, or that an interface remembers.
+        if folder.is_dir() {
+            folders.push(folder.clone());
+        } else {
+            warnings.push(format!("--allow: folder not found: {}", folder.display()));
         }
-        folders.push(folder.clone());
     }
     let values = match user_config.remove(ALLOW) {
         Some(Value::List(values)) => values,
@@ -349,7 +351,7 @@ fn allowed_folders(
             warnings.push(format!("{ALLOW}: folder not found: {}", folder.display()));
         }
     }
-    Ok(folders)
+    folders
 }
 
 /// Text of an input after the first one, without its header.
@@ -489,7 +491,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         .iter()
         .map(|input| Following::read(input, &mut warnings))
         .collect::<Result<Vec<_>>>()?;
-    let allowed = allowed_folders(options, &mut user_config, &user_dir, &mut warnings)?;
+    let allowed = allowed_folders(options, &mut user_config, &user_dir, &mut warnings);
     let open = |folder: &Path| {
         let mut access = Access::new(folder);
         allowed.iter().for_each(|f| access.allow_folder(f));
@@ -552,10 +554,6 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     template.allow(&allowed);
     // All that is read in the end: Typst code has no access to anything else.
     let mut access = doc_access.clone();
-    // The converter only lets each chapter read its own folder.
-    others
-        .iter()
-        .for_each(|other| access.allow_folder(&other.input.base_dir));
     let mut page_access = Access::default();
     allowed.iter().for_each(|f| page_access.allow_folder(f));
     if let Some(dir) = template.dir() {
@@ -733,6 +731,10 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     let mut layouts = vec![BlockLayout::default(); probes.len()];
     // The Typst code of the user can change the look of any block, and make it
     // depend on the document.
+    // The converter lets each chapter read its own folder. Typst code only reads the
+    // images found there: the template can come with the first file.
+    let shown_files = results.iter().flat_map(|result| &result.files);
+    shown_files.for_each(|file| access.allow_file(file));
     let has_code = style.is_some() || template.has_code();
     let reads_document =
         style.as_deref().is_some_and(layout::reads_document) || template_reads_document(&template);
@@ -763,6 +765,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         }
         results = convert_chapters(&chapters, &layouts[..count]);
     }
+        &mut access,
     if !linked.is_empty() {
         let body = Body::new(&results, inputs, new_page).text;
         measure(&mut layouts, &linked, &body, Use::Probes);
