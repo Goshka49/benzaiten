@@ -932,3 +932,116 @@ fn nested_fields_and_notes_end() {
     assert!(render(dir.path()).contains("Last"));
     assert!(start.elapsed().as_secs() < 60);
 }
+
+/// What the import says, in a folder whose template is `brand`.
+fn notes_of(dir: &Path, model: &Path) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        .args(["--new-template", "./brand", "--from"])
+        .arg(model)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{notes}");
+    notes
+}
+
+const HEADERS: &str = "<Relationship Id=\"h\" Type=\"x/header\" Target=\"header1.xml\"/>\
+     <Relationship Id=\"f\" Type=\"x/footer\" Target=\"footer1.xml\"/>";
+
+/// Word document whose page has a header and a footer.
+fn with_header(dir: &Path, parts: &[(&str, &[u8])]) -> PathBuf {
+    let body = format!(
+        "{BODY}<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/>\
+         <w:footerReference w:type=\"default\" r:id=\"f\"/></w:sectPr>"
+    );
+    word_with(dir, &body, "", HEADERS, parts)
+}
+
+fn utf16(text: &str, bytes: fn(u16) -> [u8; 2]) -> Vec<u8> {
+    let text = format!("\u{feff}{text}");
+    text.encode_utf16().flat_map(bytes).collect()
+}
+
+#[test]
+fn parts_that_cannot_be_read_are_named() {
+    let footer = format!("<w:ftr {W}><w:p><w:r><w:t>Page</w:t></w:r></w:p></w:ftr>");
+    let header = format!("<w:hdr {W}><w:p><w:r><w:t>Confidentiel, été</w:t></w:r></w:p></w:hdr>");
+    let latin: Vec<u8> = header.chars().map(|c| c as u8).collect();
+    let entity = format!("<!DOCTYPE a [<!ENTITY b 'c'>]>{header}");
+    for data in [&latin[..], entity.as_bytes(), b"<w:hdr", b""] {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = [
+            ("word/header1.xml", data),
+            ("word/footer1.xml", footer.as_bytes()),
+        ];
+        let model = with_header(dir.path(), &parts);
+        let notes = notes_of(dir.path(), &model);
+        assert_eq!(notes.matches("cannot be read").count(), 1, "{notes}");
+        assert!(
+            notes.contains("\"word/header1.xml\" cannot be read"),
+            "{notes}"
+        );
+        assert!(render(dir.path()).contains("Page"));
+    }
+    // One that is not in the file, and other parts.
+    let dir = tempfile::tempdir().unwrap();
+    let links = format!(
+        "{HEADERS}<Relationship Id=\"n\" Type=\"x/footnotes\" Target=\"footnotes.xml\"/>\
+         <Relationship Id=\"l\" Type=\"x/numbering\" Target=\"numbering.xml\"/>"
+    );
+    let body = format!("{BODY}<w:sectPr><w:headerReference r:id=\"h\"/></w:sectPr>");
+    let parts: [(&str, &[u8]); 3] = [
+        ("word/footnotes.xml", b"<a"),
+        ("word/numbering.xml", b"\xff"),
+        ("docProps/core.xml", b"<a>"),
+    ];
+    let model = word_with(dir.path(), &body, "", &links, &parts);
+    let notes = notes_of(dir.path(), &model);
+    for name in [
+        "word/header1",
+        "word/footnotes",
+        "word/numbering",
+        "docProps/core",
+    ] {
+        assert!(
+            notes.contains(&format!("\"{name}.xml\" cannot be read")),
+            "{notes}"
+        );
+    }
+    // LibreOffice.
+    let dir = tempfile::tempdir().unwrap();
+    let parts: [(&str, &[u8]); 2] = [("meta.xml", b"<a"), ("settings.xml", b"\xff")];
+    let model = libre(dir.path(), "", "<text:p>A</text:p>", &parts);
+    let notes = notes_of(dir.path(), &model);
+    for name in ["meta", "settings"] {
+        assert!(
+            notes.contains(&format!("\"{name}.xml\" cannot be read")),
+            "{notes}"
+        );
+    }
+}
+
+#[test]
+fn parts_in_utf_16_are_read() {
+    let header = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\
+         <w:hdr {W}><w:p><w:r><w:t>Confidentiel, été</w:t></w:r></w:p></w:hdr>"
+    );
+    let footer = header
+        .replace("hdr", "ftr")
+        .replace("Confidentiel", "Interne");
+    let dir = tempfile::tempdir().unwrap();
+    let parts = [
+        ("word/header1.xml", &utf16(&header, u16::to_le_bytes)[..]),
+        ("word/footer1.xml", &utf16(&footer, u16::to_be_bytes)[..]),
+    ];
+    let model = with_header(dir.path(), &parts);
+    let notes = notes_of(dir.path(), &model);
+    assert!(!notes.contains("cannot be read"), "{notes}");
+    let text = render(dir.path());
+    assert!(
+        text.contains("Confidentiel, été") && text.contains("Interne, été"),
+        "{text}"
+    );
+}

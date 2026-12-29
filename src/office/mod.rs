@@ -52,5 +52,7 @@ pub fn import(file: &Path, dir: &Path) -> Result<Vec<String>> {
         None => model,
     };
     let model = model.with_context(|| format!("cannot read {}", file.display()))?;
-    write::write(model, dir)
+    let mut notes = write::write(model, dir)?;
+    notes.append(&mut package.unread);
+    Ok(notes)
 }

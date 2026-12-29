@@ -269,6 +269,7 @@ fn read_properties(package: &mut Package, model: &mut Model) {
         return;
     };
     let Ok(doc) = package.parse(&xml) else {
+        package.leave_out("meta.xml");
         return;
     };
     let text = |node: Option<Node>| {
