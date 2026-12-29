@@ -236,14 +236,17 @@ fn a_file_of_the_document_is_not_replaced() {
         ("a.md", "---\nattachments: a.pdf\n---\nText\n"),
         ("b.md", "![](sub/b.png)\n"),
         ("c.md", "![](a.pdf)\n"),
-        ("a.pdf", "mine"),
+        ("a.pdf", "%PDF- mine"),
         ("sub/x", ""),
     ]);
     fs::write(folder.path("sub/b.png"), png).unwrap();
     folder.refuses(&["a.md"], "would replace a file that the document uses");
-    assert_eq!(fs::read_to_string(folder.path("a.pdf")).unwrap(), "mine");
+    assert_eq!(
+        fs::read_to_string(folder.path("a.pdf")).unwrap(),
+        "%PDF- mine"
+    );
     let args = ["b.md", "-o", "sub/../sub/b.png"];
-    folder.refuses(&args, "would replace a file that the document uses");
+    folder.refuses(&args, "would replace a file that is not a PDF");
     assert_eq!(fs::read(folder.path("sub/b.png")).unwrap(), png);
     // The PDF of a document can be an image of the next one.
     fs::write(folder.path("a.md"), "Text\n").unwrap();
@@ -556,4 +559,83 @@ fn a_document_can_use_all_the_markdown() {
         let out = folder.run(&["a.md", "-t", template, "--strict"]);
         assert_eq!(out.code, Some(0), "{}", out.err);
     }
+}
+
+#[test]
+fn a_file_that_is_not_a_pdf_is_not_replaced() {
+    let folder = Folder::new(&[
+        ("a.md", "text\n"),
+        ("b.md", "text\n"),
+        ("data.pdf", "not a PDF\n"),
+        ("empty.md", ""),
+        ("old.pdf", "\u{feff}%PDF-1.4\n"),
+    ]);
+    let message = "would replace a file that is not a PDF";
+    for args in [
+        &["-o", "a.md", "b.md"][..],
+        &["-o", "data.pdf", "b.md"],
+        &["-o", "a.md", "b.md", "--watch"],
+        &["-o", "a.md", "b.md", "--merge", "empty.md"],
+    ] {
+        folder.refuses(args, message);
+    }
+    assert_eq!(fs::read(folder.path("a.md")).unwrap(), b"text\n");
+    for output in ["empty.md", "old.pdf", "old.pdf", "new.pdf"] {
+        let out = folder.run(&["-o", output, "b.md"]);
+        assert_eq!(out.code, Some(0), "{output}: {}", out.err);
+        assert!(folder.is_pdf(output), "{output}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pdf_that_cannot_be_written_leaves_the_old_one() {
+    let folder = Folder::new(&[("a.md", "text\n")]);
+    let write = |limit: &str| {
+        let script = format!("trap '' XFSZ; {limit} \"$0\" a.md -o k.pdf");
+        Command::new("bash")
+            .current_dir(folder.path(""))
+            .env("HOME", folder.path("home"))
+            .env_remove("XDG_CONFIG_HOME")
+            .args(["-c", &script, env!("CARGO_BIN_EXE_md2pdf")])
+            .output()
+            .unwrap()
+    };
+    assert!(write("").status.success());
+    let old = fs::read(folder.path("k.pdf")).unwrap();
+    assert!(old.len() > 4096);
+    let out = write("ulimit -f 4;");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(err.contains("cannot write k.pdf"), "{err}");
+    assert_eq!(fs::read(folder.path("k.pdf")).unwrap(), old);
+    assert_eq!(fs::read_dir(folder.path("")).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_output_can_be_a_place_of_the_system() {
+    let folder = Folder::new(&[("a.md", "text\n")]);
+    let out = folder.run(&["a.md", "-o", "/dev/stdout"]);
+    assert!(out.out.starts_with(b"%PDF-"), "{}", out.err);
+    assert_eq!(folder.run(&["a.md", "-o", "/dev/null"]).code, Some(0));
+    // The program that asked for the PDF reads the file that it has opened.
+    let file = fs::File::create_new(folder.path("out")).unwrap();
+    let mut command = folder.command(&["a.md", "-o", "/dev/stdout"]);
+    assert!(command
+        .stdout(file.try_clone().unwrap())
+        .status()
+        .unwrap()
+        .success());
+    assert!(file.metadata().unwrap().len() > 4096);
+    // A pipe.
+    let pipe = folder.path("pipe");
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    let child = folder.command(&["a.md", "-o", "pipe"]).spawn().unwrap();
+    assert!(fs::read(&pipe).unwrap().starts_with(b"%PDF-"));
+    assert!(child.wait_with_output().unwrap().status.success());
 }

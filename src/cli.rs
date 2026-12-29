@@ -298,6 +298,15 @@ fn check_outputs(jobs: &[Job]) -> Result<()> {
                 shown(output)
             );
         }
+        // `-o *.md`: the shell gives the first Markdown file as the output.
+        if output::is_other_file(output) {
+            bail!(
+                "the PDF of {} would replace a file that is not a PDF: {} (remove it \
+                 first, or give another name with --output)",
+                job.name,
+                shown(output)
+            );
+        }
         if let Some(other) = taken.insert(place, &job.name) {
             bail!(
                 "{other} and {} would be written to the same PDF: {}",
@@ -457,15 +466,15 @@ impl<'a> Run<'a> {
         }
         let bytes = compiler.pdf(&doc).context(failure)?;
         match &job.output {
-            // With --watch, the PDF can be open in a reader, and the last good one
-            // is kept.
-            Output::File(path) if self.args.watch => {
-                output::replace(path, &bytes).with_context(|| {
-                    format!("cannot write {} (next try at the next change)", shown(path))
-                })
-            }
-            Output::File(path) => std::fs::write(path, &bytes)
-                .with_context(|| format!("cannot write {}", shown(path))),
+            // The PDF can be open in a reader, and the last good one is kept.
+            Output::File(path) => output::replace(path, &bytes).with_context(|| {
+                let next = if self.args.watch {
+                    " (next try at the next change)"
+                } else {
+                    ""
+                };
+                format!("cannot write {}{next}", shown(path))
+            }),
             Output::Standard => {
                 let mut stdout = std::io::stdout().lock();
                 stdout

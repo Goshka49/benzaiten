@@ -143,7 +143,7 @@ Full example: [`examples/report.md`](examples/report.md).
 | Option | Description |
 | --- | --- |
 | `INPUT.md...` | Markdown files to convert, one PDF for each. `-` reads the standard input. |
-| `-o, --output <FILE\|FOLDER>` | Output PDF (default: `<input>.pdf`), or folder of the PDFs. `-` writes to the standard output. |
+| `-o, --output <FILE\|FOLDER>` | Output PDF (default: `<input>.pdf`), or folder of the PDFs. `-` writes to the standard output. An existing file is only replaced if it is a PDF. |
 | `--new-template <NAME\|FOLDER>` | Creates a template to customize, in the storage folder (name) or at a path. |
 | `--from <FILE>` | With `--new-template`: copies the look of a Word or LibreOffice document. |
 | `-t, --template <NAME\|FOLDER>` | Template to use: a stored or built-in (`default`, `report`) one by its name, or a path. |
@@ -162,7 +162,8 @@ Full example: [`examples/report.md`](examples/report.md).
 Exit codes: `0` success, `1` error (missing file, failed compilation, output not
 writable), `2` invalid arguments. A missing image gives a warning and a visible
 placeholder, without failing, unless `--strict` is set. Messages give the line of the
-Markdown: `report.md:12: missing image: view.png`.
+Markdown: `report.md:12: missing image: view.png`. After an error, a PDF that was
+already there stays as it was.
 
 ### Several files
 
