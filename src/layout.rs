@@ -29,6 +29,11 @@ pub struct BlockLayout {
     /// Widths of a table, as a Typst array: the one of its longest lines and, if
     /// a page is too narrow for it, what `md2pdf-limits` gives.
     pub sizes: Option<String>,
+    /// Length of a word that fits in each column of a long table, if some words have
+    /// to be split, in the unit of `lengths`. Zero for a column where all of them fit.
+    pub cuts: Vec<usize>,
+    /// Table whose columns are too narrow to show any text.
+    pub unfit: bool,
 }
 
 const LABEL: &str = "md2pdf-layout";
@@ -71,10 +76,19 @@ const HELPERS: &str = r#"
   //
   // The widths of a table are kept if its place cannot change them: the code of
   // the user can write a figure in another size.
-  let table-probe(words, content, page: "any", simple: false, merged: false, captioned: false) = {
-    let natural = measure(content)
+  //
+  // A `long` table never fits on a page. Unless it has merged cells, `content` is
+  // then a sample of it: another cell can be a little wider. `lengths` holds an
+  // estimate of the longest word of each column: the converter then splits the words,
+  // since a rule on thousands of cells takes more time than their layout.
+  let table-probe(
+    words, content, page: "any", simple: false, merged: false, captioned: false, long: false,
+    lengths: (),
+  ) = {
+    let natural = if long and merged { (width: calc.inf * 1pt) } else { measure(content) }
+    if long { natural.width *= 1.02 }
     let simple = simple and md2pdf-plain and not merged
-    let tall(w, h) = if simple and natural.width <= w {
+    let tall(w, h) = if long { true } else if simple and natural.width <= w {
       natural.height > h / 2
     } else {
       height(content, w) > h / 2
@@ -90,12 +104,32 @@ const HELPERS: &str = r#"
     }
     let landscape = page in ("landscape", "any") or (page == "auto" and wide)
     let portrait = page == "any" or not landscape
+    let room = if portrait { w } else { lw }
+    let (cuts, unfit) = ((), false)
+    if long and not merged {
+      let (min, inset) = if limits != () { (limits.first(), limits.last()) } else {
+        (md2pdf-min-widths(words), md2pdf-column-width(([],)))
+      }
+      if min.sum() > room {
+        let em = 1em.to-absolute()
+        let widths = md2pdf-share(min.map(_ => 0pt), min, room)
+        unfit = calc.min(..widths) < inset + 0.5 * em
+        if known {
+          cuts = widths.zip(min, lengths).map(((width, min, length)) => {
+            if width > min - 0.01pt { return 0 }
+            calc.max(1, int(length * ((width - inset) / (min - inset))))
+          })
+        }
+      }
+    }
     (
       wide,
       portrait and tall(w, h),
       landscape and tall(lw, lh),
       false,
       if known { (natural.width, ..limits) },
+      cuts,
+      unfit,
     )
   }
   // A reference finds no number, or a list nothing.
@@ -172,8 +206,10 @@ pub fn is_alone(probe: &str) -> bool {
         "link",
         "list",
         "md2pdf-diagram",
+        "md2pdf-fit",
         "md2pdf-kbd",
         "md2pdf-math",
+        "md2pdf-split",
         "quote",
         "raw",
         "rgb",
@@ -312,11 +348,24 @@ pub fn read(doc: &PagedDocument) -> Vec<BlockLayout> {
                     tall_landscape: flag(b.as_slice().get(2)),
                     missing: flag(b.as_slice().get(3)),
                     sizes: b.as_slice().get(4).and_then(lengths),
+                    cuts: b.as_slice().get(5).map(numbers).unwrap_or_default(),
+                    unfit: flag(b.as_slice().get(6)),
                 },
                 _ => BlockLayout::default(),
             },
         )
         .collect()
+}
+
+fn numbers(value: &Value) -> Vec<usize> {
+    let Value::Array(values) = value else {
+        return Vec::new();
+    };
+    let number = |value: &Value| match value {
+        Value::Int(n) => usize::try_from(*n).unwrap_or(0),
+        _ => 0,
+    };
+    values.iter().map(number).collect()
 }
 
 /// Lengths and arrays of lengths, as Typst code.

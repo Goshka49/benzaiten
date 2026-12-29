@@ -8,6 +8,13 @@ impl<'e> TypstWriter<'_, 'e> {
     /// as a string.
     pub(super) fn raw_inline(&mut self, code: &str) {
         let code = code.replace(is_newline, " ");
+        if let Some(length) = self.cut {
+            let parts: Vec<String> = cut_words(&code, length, |_| CODE_WIDTH)
+                .map(raw_call)
+                .collect();
+            self.out.push_str(&parts.join("#md2pdf-gap;"));
+            return;
+        }
         self.out
             .push_str(&if code.is_empty() || code.contains('`') {
                 raw_call(&code)

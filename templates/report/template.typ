@@ -142,7 +142,7 @@
   let standard = (
     header: if logo != none { (left: box(logo)) } else { false },
     footer: (
-      center: (title, notice, organization).filter(x => x != none).join([ | ]),
+      center: (long-words(title), notice, organization).filter(x => x != none).join([ | ]),
       right: text(size: 10pt, value("page")),
     ),
   )
@@ -300,7 +300,7 @@
           let title-length = if type(title) == str { title.clusters().len() } else { 0 }
           let title-size = if title-length > 60 { 26pt } else if title-length > 40 { 30pt } else { 36pt }
           set par(leading: 0.4em)
-          text(size: title-size, weight: "bold", fill: color, hyphenate: false, title)
+          text(size: title-size, weight: "bold", fill: color, hyphenate: false, long-words(title))
         }
         v(1cm)
         // The text of a choice can hold fields.
@@ -331,7 +331,7 @@
   if cover == false and title != none {
     let look = (size: 1.9em, bold: true, below: 1.5em) + setting("title-style", (:))
     set text(fill: color, hyphenate: false)
-    styled-title(look, title)
+    styled-title(look, long-words(title))
   }
 
   // --- Look of the table of contents, and of the lists of figures and tables ---
