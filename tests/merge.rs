@@ -64,7 +64,7 @@ fn merge_in(dir: &Path, files: &[(&str, &str)], args: &[&str]) -> Book {
     let inputs: Vec<Input> = paths.iter().map(|p| Input::read(p).unwrap()).collect();
     let argv = ["md2pdf", "--merge"].iter().chain(args).copied();
     let argv: Vec<PathBuf> = argv.map(PathBuf::from).chain(paths).collect();
-    let document = Document::new(&Args::parse_from(argv), &inputs).unwrap();
+    let document = Document::new(&Args::parse_from(argv).options(), &inputs).unwrap();
     Book {
         pages: pages(&document),
         messages,
@@ -164,7 +164,7 @@ fn a_chapter_does_not_leak_into_the_next_one() {
     let paths = write(dir.path(), &[("a.md", &a), ("b.md", &b), ("c.md", &c)]);
     let inputs: Vec<Input> = paths.iter().map(|p| Input::read(p).unwrap()).collect();
     let args = Args::parse_from(["md2pdf", "--merge", "a.md"]);
-    let document = Document::new(&args, &inputs).unwrap();
+    let document = Document::new(&args.options(), &inputs).unwrap();
     let doc = Compiler::new(&document, "book").compile().0.unwrap();
     let sizes = doc.pages().iter().map(|page| page.frame.size());
     let landscape: Vec<bool> = sizes.map(|size| size.x > size.y).collect();

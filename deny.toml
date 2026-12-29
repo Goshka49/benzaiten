@@ -1,13 +1,17 @@
 # Configuration of cargo-deny, run by .github/workflows/audit.yml.
 
 [graph]
-# Only the platforms of the releases (scripts/build-release.sh).
+# Only the platforms of the releases: the command (scripts/build-release.sh), then
+# the desktop application (scripts/build-app.sh), with the same two for macOS.
 targets = [
   "x86_64-unknown-linux-musl",
   "aarch64-unknown-linux-musl",
   "x86_64-apple-darwin",
   "aarch64-apple-darwin",
   "x86_64-pc-windows-gnu",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
 ]
 
 [advisories]
@@ -43,6 +47,8 @@ unused-allowed-license = "warn"
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# The application names the library of this repository by its folder.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

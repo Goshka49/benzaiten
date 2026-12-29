@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "md2pdf",
+  "identifier": "io.github.goshka49.md2pdf",
+  "build": {
+    "frontendDist": "./ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "md2pdf",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 720,
+        "minHeight": 480,
+        "dragDropEnabled": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' page: http://page.localhost; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "nsis", "dmg"],
+    "publisher": "Goshka49",
+    "homepage": "https://github.com/Goshka49/md2pdf",
+    "copyright": "Copyright (c) 2026 Goshka49",
+    "license": "MIT",
+    "category": "Productivity",
+    "shortDescription": "Markdown to PDF converter",
+    "longDescription": "Turns Markdown files into PDF documents, with the template of your choice.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../LICENSE": "licenses/LICENSE.txt",
+      "../templates/report/fonts/LICENSE.txt": "licenses/LICENSE-IBM-Plex.txt",
+      "../templates/math/LICENSE": "licenses/LICENSE-MiTeX.txt"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["English", "French"]
+      }
+    },
+    "linux": {
+      "deb": {
+        "section": "text"
+      }
+    }
+  }
+}

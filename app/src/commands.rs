@@ -1,0 +1,209 @@
+//! Commands that the interface calls. A failure is a text to show.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use md2pdf::default_output;
+use md2pdf::template::{self, Origin};
+use serde::Serialize;
+use tauri::{State, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
+
+use crate::worker::{Request, Worker};
+
+type Answer<T> = Result<T, String>;
+
+/// What the commands remember.
+#[derive(Default)]
+pub struct Session {
+    /// File given at launch.
+    file: Option<PathBuf>,
+    /// Document on the screen, to propose a place for its PDF.
+    document: Mutex<Option<PathBuf>>,
+    /// PDFs that were written: the only files that can be opened from here.
+    exported: Mutex<HashSet<PathBuf>>,
+}
+
+impl Session {
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self {
+            file,
+            ..Self::default()
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn failure(err: impl std::fmt::Display) -> String {
+    md2pdf::printable(&format!("{err:#}"))
+}
+
+#[derive(Serialize)]
+pub struct Start {
+    version: &'static str,
+    templates: Vec<Template>,
+    file: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+pub struct Template {
+    name: String,
+    origin: &'static str,
+}
+
+#[tauri::command(async)]
+pub fn start(session: State<Session>) -> Start {
+    Start {
+        version: env!("CARGO_PKG_VERSION"),
+        templates: templates(),
+        file: session.file.clone(),
+    }
+}
+
+#[tauri::command(async)]
+pub fn templates() -> Vec<Template> {
+    let entry = |(name, origin)| Template {
+        name,
+        origin: match origin {
+            Origin::BuiltIn => "built-in",
+            Origin::Stored => "stored",
+        },
+    };
+    template::available().into_iter().map(entry).collect()
+}
+
+/// Dialog of the system, in front of the window.
+fn dialog(window: &WebviewWindow) -> FileDialogBuilder<tauri::Wry> {
+    window.dialog().file().set_parent(window)
+}
+
+fn chosen(file: Option<tauri_plugin_dialog::FilePath>) -> Answer<Option<PathBuf>> {
+    file.map(|file| file.into_path().map_err(failure))
+        .transpose()
+}
+
+#[tauri::command(async)]
+pub fn pick_document(window: WebviewWindow) -> Answer<Option<PathBuf>> {
+    let file = dialog(&window)
+        .add_filter("Markdown", &["md", "markdown", "txt"])
+        .blocking_pick_file();
+    chosen(file)
+}
+
+#[tauri::command(async)]
+pub fn pick_template(window: WebviewWindow) -> Answer<Option<PathBuf>> {
+    chosen(dialog(&window).blocking_pick_folder())
+}
+
+#[tauri::command(async)]
+pub fn pick_folder(window: WebviewWindow) -> Answer<Option<PathBuf>> {
+    chosen(dialog(&window).blocking_pick_folder())
+}
+
+#[tauri::command(async)]
+pub fn pick_output(window: WebviewWindow, session: State<Session>) -> Answer<Option<PathBuf>> {
+    let mut builder = dialog(&window).add_filter("PDF", &["pdf"]);
+    if let Some(document) = lock(&session.document).clone() {
+        let output = default_output(&document);
+        if let Some(folder) = output.parent() {
+            builder = builder.set_directory(folder);
+        }
+        if let Some(name) = output.file_name() {
+            builder = builder.set_file_name(name.to_string_lossy());
+        }
+    }
+    match chosen(builder.blocking_save_file())? {
+        Some(path) => with_extension(path).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Some dialogs do not add the extension. They did not ask either whether the
+/// file with this name can be replaced.
+fn with_extension(path: PathBuf) -> Answer<PathBuf> {
+    let is_pdf = |path: &Path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+    };
+    if is_pdf(&path) {
+        return Ok(path);
+    }
+    let mut name = path.into_os_string();
+    name.push(".pdf");
+    let path = PathBuf::from(name);
+    if path.exists() {
+        return Err(format!("{} already exists", failure(path.display())));
+    }
+    Ok(path)
+}
+
+#[tauri::command(async)]
+pub fn preview(request: Request, worker: State<Worker>, session: State<Session>) -> u64 {
+    // In one step, so that the last request is the one of the document.
+    let mut document = lock(&session.document);
+    *document = Some(request.path.clone());
+    worker.preview(request)
+}
+
+#[tauri::command(async)]
+pub fn close_document(worker: State<Worker>, session: State<Session>) {
+    let mut document = lock(&session.document);
+    *document = None;
+    worker.close();
+}
+
+#[tauri::command(async)]
+pub fn export_pdf(path: PathBuf, worker: State<Worker>, session: State<Session>) -> Answer<()> {
+    worker.export(path.clone()).map_err(failure)?;
+    lock(&session.exported).insert(path);
+    Ok(())
+}
+
+/// Refuses what is not a PDF of this session.
+fn exported(session: &Session, path: &Path) -> Answer<()> {
+    if lock(&session.exported).contains(path) {
+        return Ok(());
+    }
+    Err("this file was not exported from here".to_string())
+}
+
+#[tauri::command(async)]
+pub fn open_file(path: PathBuf, session: State<Session>) -> Answer<()> {
+    exported(&session, &path)?;
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn show_file(path: PathBuf, session: State<Session>) -> Answer<()> {
+    exported(&session, &path)?;
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(failure)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pdf_gets_its_extension_without_replacing_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        assert_eq!(with_extension(at("a.PDF")), Ok(at("a.PDF")));
+        assert_eq!(with_extension(at("report 1.2")), Ok(at("report 1.2.pdf")));
+        std::fs::write(at("a.pdf"), "").unwrap();
+        assert!(with_extension(at("a")).is_err());
+        assert_eq!(with_extension(at("a.pdf")), Ok(at("a.pdf")));
+    }
+
+    #[test]
+    fn only_an_exported_pdf_can_be_opened() {
+        let session = Session::default();
+        let path = Path::new("/a.pdf");
+        assert!(exported(&session, path).is_err());
+        lock(&session.exported).insert(path.to_path_buf());
+        assert!(exported(&session, path).is_ok());
+    }
+}

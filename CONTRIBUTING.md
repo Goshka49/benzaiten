@@ -39,14 +39,37 @@ cargo clippy --all-targets -- -D warnings
 
 End-to-end tests build real PDFs and check their pages and texts.
 
+The desktop application is in the same workspace, but these commands leave it out: it
+needs the [packages of its system](docs/installation.md#desktop-application). It has its
+own:
+
+```bash
+cargo run -p md2pdf-app
+cargo test -p md2pdf-app
+cargo test --lib --features preview preview    # images of the pages
+cargo fmt -p md2pdf-app
+cargo clippy -p md2pdf-app --all-targets -- -D warnings
+cargo check --lib --no-default-features    # the library, without the command line
+```
+
+The interface (`app/ui/`) has no build step: run the application again to see a change.
+
 `nix develop` opens a shell with the Rust tools. Every push runs these checks
 on Linux; pull requests to `main` and `main` itself also run the tests on Windows
-and macOS (`.github/workflows/ci.yml`). `.github/workflows/audit.yml` looks for
+and macOS (`.github/workflows/ci.yml`). The application has its own job there.
+`.github/workflows/audit.yml` looks for
 known vulnerabilities and unexpected licenses in the dependencies (`deny.toml`).
 
 ## Code map
 
-- `src/lib.rs`: command line.
+The engine is a library. The command line and the desktop application both use it.
+
+- `src/lib.rs`: the library.
+- `src/options.rs`: what a user chooses, whatever the interface.
+- `src/cli.rs`, `src/cli/`: command line, `--watch` and patterns such as `*.md`, behind
+  the feature `cli`, which is on by default.
+- `src/preview.rs`: images of the pages, behind the feature `preview`.
+- `src/watch.rs`: files that a document depends on, and their changes.
 - `src/document.rs`: settings, template and Markdown in one Typst source.
 - `src/settings.rs`: checks of the settings.
 - `src/access.rs`: files that a document can read.
@@ -78,7 +101,7 @@ known vulnerabilities and unexpected licenses in the dependencies (`deny.toml`).
   checks their size first.
 - `src/attachments.rs`: files attached to the PDF.
 - `src/remote.rs`: download of remote images.
-- `src/watch.rs`, `src/output.rs`: `--watch`, and replacement of the PDF in one step.
+- `src/output.rs`: replacement of the PDF in one step.
 - `src/html.rs`: HTML and Markdown in one stream of events.
 - `src/escape.rs`: Typst escaping.
 - `src/compile.rs`: Typst world (files, fonts) and PDF output.
@@ -87,6 +110,23 @@ known vulnerabilities and unexpected licenses in the dependencies (`deny.toml`).
 - `assets/style.typ`: default style, identical to `examples/style.typ`.
 - `templates/`: built-in templates. `report` uses the IBM Plex Sans font (OFL
   license, see `templates/report/fonts/LICENSE.txt`).
+
+Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
+
+- `app/src/worker.rs`: the thread that converts and watches the files.
+- `app/src/pages.rs`: pages of the preview, as images.
+- `app/src/commands.rs`: commands that the interface can call.
+- `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that
+  calls Rust, `i18n.js` holds the texts, `screens/` has one module per screen.
+- `app/tauri.conf.json`, `app/capabilities/`: window, content policy, installers, and
+  what the interface is allowed to do.
+- `app/icons/`: icons, all made from `icon.svg` and `icon-macos.svg`. After a change, run
+  `cargo-tauri icon <file> -o <folder>` for each, then copy `icon.icns` from the macOS one
+  and the other files of the folder from `icon.svg`. `scripts/build-app.sh` downloads
+  `cargo-tauri` to `target/release-tools/`.
+
+The [design of the application](docs/superpowers/specs/2026-12-28-desktop-app-design.md)
+explains the choices.
 
 ## Publish a release
 
@@ -98,6 +138,10 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-`.github/workflows/release.yml` then builds the archives, runs each one on its own
-system and publishes them, with the notes of that version in `CHANGELOG.md`. To
-build them by hand on Linux x86_64: `scripts/build-release.sh`.
+`.github/workflows/release.yml` then builds the archives of the command and the
+installers of the application, runs each one on its own system and publishes them all,
+with the notes of that version in `CHANGELOG.md`. Started by hand, it does the same
+without publishing.
+
+To build them yourself: `scripts/build-release.sh` makes all the archives, on Linux
+x86_64. `scripts/build-app.sh` makes the installers of the system it runs on.

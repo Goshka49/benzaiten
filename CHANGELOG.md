@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A [desktop application](docs/app.md) for Windows, macOS and Linux: open or drop a
+  Markdown file, choose a template, see the pages, export the PDF.
+- The library can be used without the command line: turn off the default feature `cli`.
+
 ## 0.5.0
 
 ### Added

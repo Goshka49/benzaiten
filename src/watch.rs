@@ -1,4 +1,4 @@
-//! Converts again each time a file changes.
+//! Tells when the files of a document change, to convert it again.
 //!
 //! The size and the date of the files are compared a few times per second. This
 //! also works where the system does not tell the changes: network folders,
@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 use crate::access::{is_below, Access, Refusal};
 use crate::document::CONFIG_FILE;
 use crate::meta::{self, Metadata, Value};
-use crate::{compile, disk, remote, say, shown, storage, template, Args, Job, Output, Run};
+use crate::{compile, disk, remote, storage, template, Options};
 
 /// Shortest time between two looks at the files.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -27,14 +27,14 @@ const EMPTY: Duration = Duration::from_secs(2);
 
 /// What tells that a file has changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stamp {
+pub enum Stamp {
     Missing,
     /// Its date changes with each file written there, such as the PDF.
     Folder,
     File(u64, Option<SystemTime>),
 }
 
-type Stamps = BTreeMap<PathBuf, Stamp>;
+pub type Stamps = BTreeMap<PathBuf, Stamp>;
 
 fn stamp(path: &Path) -> Stamp {
     match path.metadata() {
@@ -111,15 +111,15 @@ impl Changes {
 }
 
 /// PDFs that are written: they never are a reason to convert.
-struct Outputs(Vec<(PathBuf, PathBuf)>);
+#[derive(Debug, Default)]
+pub struct Outputs(Vec<(PathBuf, PathBuf)>);
 
 impl Outputs {
-    fn new(jobs: &[Job]) -> Self {
-        let paths = jobs.iter().filter_map(|job| match &job.output {
-            Output::File(path) => Some((path.file_name()?.into(), disk::identity(path))),
-            Output::Standard => None,
-        });
-        Self(paths.collect())
+    pub fn new<'p>(paths: impl IntoIterator<Item = &'p Path>) -> Self {
+        let places = paths
+            .into_iter()
+            .filter_map(|path| Some((path.file_name()?.into(), disk::identity(path))));
+        Self(places.collect())
     }
 
     fn contains(&self, path: &Path) -> bool {
@@ -142,12 +142,12 @@ struct Sources {
 }
 
 impl Sources {
-    /// Files named by the command line and by the settings. The settings are
+    /// Files named by the options and by the settings. The settings are
     /// read here again, without the rules of a conversion, since they also count
     /// when the conversion fails.
-    fn new(args: &Args, job: &Job) -> Self {
+    fn new(options: &Options, inputs: &[PathBuf]) -> Self {
         let mut sources = Self::default();
-        let mut allowed = args.allow.clone();
+        let mut allowed = options.allow.clone();
         for path in storage::places(CONFIG_FILE) {
             if let Some(config) = read_settings(&path) {
                 let dir = path.parent().unwrap_or(Path::new(""));
@@ -163,11 +163,11 @@ impl Sources {
             allowed.iter().for_each(|f| access.allow_folder(f));
             access
         };
-        sources.files.extend(args.style.clone());
-        if let Some(spec) = &args.template {
+        sources.files.extend(options.style.clone());
+        if let Some(spec) = &options.template {
             sources.template(spec, Path::new("."), None);
         }
-        for input in &job.inputs {
+        for input in inputs {
             sources.files.insert(input.clone());
             let folder = match input.parent() {
                 Some(dir) if !dir.as_os_str().is_empty() => dir,
@@ -291,21 +291,27 @@ fn walk(folder: &Path, depth: usize, files: &mut BTreeSet<PathBuf>) {
     }
 }
 
-/// A document, and the files that it depends on.
-struct Watched<'j> {
-    job: &'j Job,
+/// Files that a document depends on, as its last conversion found them.
+#[derive(Debug, Default)]
+pub struct Watcher {
     sources: Sources,
     changes: Changes,
 }
 
-impl Watched<'_> {
-    /// Converts the document, and finds out what to watch.
-    fn convert(&mut self, run: &mut Run, outputs: &Outputs) {
-        let start = Instant::now();
-        let mut sources = Sources::new(run.args, self.job);
+impl Watcher {
+    /// Runs a conversion of these inputs, and finds out what to watch. It has to
+    /// stay on this thread.
+    pub fn record<T>(
+        &mut self,
+        options: &Options,
+        inputs: &[PathBuf],
+        outputs: &Outputs,
+        convert: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let mut sources = Sources::new(options, inputs);
         let mut stamps = sources.stamps(outputs, &mut Stamps::new());
         NOTED.set(Some(Stamps::new()));
-        let result = run.convert(self.job);
+        let result = convert();
         let noted = NOTED.take().unwrap_or_default();
         for (path, stamp) in noted {
             if !outputs.contains(&path) {
@@ -313,23 +319,15 @@ impl Watched<'_> {
                 sources.files.insert(path);
             }
         }
-        match (&result, &self.job.output) {
-            (Ok(()), Output::File(path)) => {
-                let time = start.elapsed().as_secs_f64();
-                say(&format!("{} written ({time:.1} s)", shown(path)));
+        if result.is_err() {
+            // The conversion stopped before it read all its files: those of the
+            // last one still count.
+            let old = std::mem::take(&mut self.sources);
+            for (path, stamp) in old.stamps(outputs, &mut Stamps::new()) {
+                stamps.entry(path).or_insert(stamp);
             }
-            (Ok(()), Output::Standard) => {}
-            (Err(err), _) => {
-                say(&format!("error: {err:#}"));
-                // The conversion stopped before it read all its files: those of
-                // the last one still count.
-                let old = std::mem::take(&mut self.sources);
-                for (path, stamp) in old.stamps(outputs, &mut Stamps::new()) {
-                    stamps.entry(path).or_insert(stamp);
-                }
-                sources.files.extend(old.files);
-                sources.folders.extend(old.folders);
-            }
+            sources.files.extend(old.files);
+            sources.folders.extend(old.folders);
         }
         self.sources = sources;
         self.changes = Changes::new(stamps);
@@ -337,71 +335,26 @@ impl Watched<'_> {
         // the memory grow.
         compile::trim_cache();
         remote::trim();
+        result
+    }
+
+    /// Looks at the files. True when some have changed and are stable. `seen` is
+    /// shared by the documents of one look.
+    pub fn has_changed(&mut self, outputs: &Outputs, seen: &mut Stamps) -> bool {
+        let stamps = self.sources.stamps(outputs, seen);
+        self.changes.look(stamps, Instant::now())
     }
 }
 
-/// Converts the documents of the command line, then those that change, until the
-/// program is stopped.
-pub fn run(args: &Args) -> Result<()> {
-    let standard = Path::new("-");
-    if args.inputs.iter().any(|input| input == standard) {
-        bail!("--watch needs files: the standard input, `-`, cannot be read again");
-    }
-    if args.output.as_deref() == Some(standard) {
-        bail!("--watch needs a file or a folder for the PDF: not the standard output, `-`");
-    }
-    let jobs = crate::plan(args)?;
-    if let Some(input) = jobs.iter().flat_map(|j| &j.inputs).find(|i| !i.exists()) {
-        bail!("input file does not exist: {}", shown(input));
-    }
-    crate::create_output_folder(args)?;
-    let mut run = Run::new(args, &jobs);
-    let outputs = Outputs::new(&jobs);
-    let mut documents: Vec<Watched> = Vec::new();
-    for job in &jobs {
-        let mut document = Watched {
-            job,
-            sources: Sources::default(),
-            changes: Changes::default(),
-        };
-        // What the cache keeps is only for the last document.
-        compile::clear_cache();
-        document.convert(&mut run, &outputs);
-        documents.push(document);
-    }
-    let what = match &jobs[..] {
-        [job] => job.name.clone(),
-        jobs => format!("{} documents", jobs.len()),
-    };
-    say(&format!("watching {what} (Ctrl+C to stop)"));
-    let mut last = documents.len().saturating_sub(1);
-    loop {
-        let start = Instant::now();
-        let mut seen = Stamps::new();
-        let mut due = Vec::new();
-        for (number, document) in documents.iter_mut().enumerate() {
-            let stamps = document.sources.stamps(&outputs, &mut seen);
-            if document.changes.look(stamps, Instant::now()) {
-                due.push((number, document));
-            }
-        }
-        // Slow files are looked at less often: this takes little of the time.
-        let pause = (start.elapsed() * 20).clamp(PAUSE, LONG_PAUSE);
-        for (number, document) in due {
-            if number != last {
-                compile::clear_cache();
-                last = number;
-            }
-            document.convert(&mut run, &outputs);
-        }
-        std::thread::sleep(pause);
-    }
+/// Time to wait before the next look at the files, from the time that the last one
+/// took: slow files are looked at less often.
+pub fn pause(look: Duration) -> Duration {
+    (look * 20).clamp(PAUSE, LONG_PAUSE)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::Parser;
     use std::fs;
 
     fn file(size: u64, date: u64) -> Stamp {
@@ -461,14 +414,10 @@ mod tests {
     }
 
     /// Files of `dir` that a document depends on, by their names.
-    fn sources(dir: &Path, args: &[&str]) -> Vec<String> {
-        let input = dir.join("docs/a.md");
-        let mut line = vec!["md2pdf".into(), input.into_os_string()];
-        line.extend(args.iter().map(Into::into));
-        let args = Args::parse_from(line);
-        let jobs = crate::plan(&args).unwrap();
-        let sources = Sources::new(&args, &jobs[0]);
-        let stamps = sources.stamps(&Outputs::new(&jobs), &mut Stamps::new());
+    fn sources(dir: &Path, options: &Options) -> Vec<String> {
+        let sources = Sources::new(options, &[dir.join("docs/a.md")]);
+        let pdf = dir.join("docs/a.pdf");
+        let stamps = sources.stamps(&Outputs::new([&*pdf]), &mut Stamps::new());
         let mut names: Vec<String> = stamps
             .keys()
             .filter_map(|path| path.strip_prefix(dir).ok())
@@ -506,7 +455,7 @@ mod tests {
             ("house/.git/config", ""),
         ]);
         assert_eq!(
-            sources(&root, &[]),
+            sources(&root, &Options::default()),
             [
                 "docs/a.md",
                 "docs/cover.md",
@@ -529,13 +478,36 @@ mod tests {
             ("secret.png", ""),
         ]);
         // `docs/../secret.png`, or `secret.png` on Windows.
-        let looks = |options: &[&str]| {
-            let names = sources(&root, options);
+        let looks = |allow: &[&Path]| {
+            let options = Options {
+                allow: allow.iter().map(|f| f.to_path_buf()).collect(),
+                ..Options::default()
+            };
+            let names = sources(&root, &options);
             names.iter().any(|name| name.ends_with("secret.png"))
         };
         assert!(!looks(&[]));
-        let allow = root.to_string_lossy().into_owned();
-        assert!(looks(&["--allow", &allow]));
+        assert!(looks(&[&root]));
+    }
+
+    #[test]
+    fn a_failed_conversion_keeps_the_files_of_the_last_one() {
+        let (_dir, root) = folder(&[("a.md", "a"), ("used.png", "1")]);
+        let inputs = [root.join("a.md")];
+        let (options, outputs) = (Options::default(), Outputs::default());
+        let mut watcher = Watcher::default();
+        let image = root.join("used.png");
+        let read = || {
+            note(&image);
+            Ok(())
+        };
+        watcher.record(&options, &inputs, &outputs, read).unwrap();
+        let failed = watcher.record(&options, &inputs, &outputs, || {
+            anyhow::bail!("no") as Result<()>
+        });
+        assert!(failed.is_err());
+        assert!(watcher.sources.files.contains(&image));
+        assert!(!watcher.has_changed(&outputs, &mut Stamps::new()));
     }
 
     #[test]
@@ -546,7 +518,7 @@ mod tests {
             ("docs/a.pdf", ""),
             ("docs/sub/a.pdf", ""),
         ]);
-        let names = sources(&root, &[]);
+        let names = sources(&root, &Options::default());
         assert!(names.contains(&"docs/sub/a.pdf".to_string()), "{names:?}");
         assert!(!names.contains(&"docs/a.pdf".to_string()), "{names:?}");
     }

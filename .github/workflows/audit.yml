@@ -48,4 +48,4 @@ jobs:
           echo "$RUNNER_TEMP/$name" >>"$GITHUB_PATH"
 
       - name: Audit
-        run: cargo-deny --locked check
+        run: cargo-deny --locked --workspace check

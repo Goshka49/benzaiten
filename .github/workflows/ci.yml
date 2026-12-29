@@ -34,7 +34,7 @@ jobs:
         # In order: a push to another branch than main; a pull request from a
         # branch of this repository, which its push already tests on Linux; the
         # rest (main, by hand, pull request from a fork).
-        os: ${{ fromJSON(
+        os: &systems ${{ fromJSON(
           github.event_name == 'push' && github.ref != 'refs/heads/main'
           && '["ubuntu-latest"]'
           || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -70,3 +70,62 @@ jobs:
       - name: Tests
         # All the failures at once: a run without cache is long on Windows.
         run: cargo test --locked --no-fail-fast
+
+  # The desktop application, apart: it needs a web view on Linux, and the job above
+  # must not wait for it.
+  app:
+    name: Application (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: *systems
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the system packages
+        if: runner.os == 'Linux'
+        run: bash scripts/setup-ci-app.sh
+
+      - name: Install Rust
+        run: bash scripts/setup-ci.sh
+
+      # Only main saves this cache, and every branch can read it: the caches of a
+      # repository share 10 GB, which the job above already uses well.
+      - name: Get the cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &cached |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: cargo-app-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'app/Cargo.toml', 'scripts/setup-ci.sh') }}
+          restore-keys: cargo-app-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --package md2pdf-app --check
+
+      - name: Library without the command line
+        if: runner.os == 'Linux'
+        run: cargo check --lib --no-default-features --locked
+
+      - name: Clippy
+        if: runner.os == 'Linux'
+        run: cargo clippy --package md2pdf-app --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: |
+          cargo test --package md2pdf-app --locked --no-fail-fast
+          cargo test --lib --features preview --locked preview
+
+      - name: Save the cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cached
+          key: ${{ steps.cache.outputs.cache-primary-key }}
