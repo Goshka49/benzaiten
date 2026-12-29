@@ -7,13 +7,15 @@
 //! A `.typ` file, which defines `#let page(meta) = …`, can also draw the
 //! header, the footer and the backgrounds.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use typst::syntax::{ast, parse, SyntaxNode};
 
 use crate::access::{normalize, Access, Refusal};
 use crate::choices;
-use crate::convert::{check_image, convert, ConvertOptions};
+use crate::convert::{check_image, convert, image_files, ConvertOptions};
 use crate::disk;
 use crate::escape::escape_string;
 use crate::fix::Outside;
@@ -146,8 +148,9 @@ pub fn resolve_paths(meta: &mut Metadata, place: &Place, used: &mut Access) -> R
 fn absolute(path: &mut String, place: &Place, used: &mut Access) -> Result<()> {
     let full = place.file(path)?;
     used.allow_file(&full);
-    // A page can use the files next to it. A link does not open where it leads.
-    let is_page = matches!(full.extension(), Some(e) if e == "typ" || e == "md");
+    // A page can use the files next to it. A link does not open where it leads. The
+    // images of a Markdown page are found when it is converted.
+    let is_page = matches!(full.extension(), Some(e) if e == "typ");
     let next = full.parent().filter(|parent| {
         let asked = place.dir.join(&*path);
         asked
@@ -157,10 +160,47 @@ fn absolute(path: &mut String, place: &Place, used: &mut Access) -> Result<()> {
             == Some(*parent)
     });
     if let (true, Some(next)) = (is_page, next) {
-        used.allow_folder(next);
+        for file in named_files(&full, &Access::new(next)) {
+            used.allow_file(&file);
+        }
     }
     *path = full.to_string_lossy().into_owned();
     Ok(())
+}
+
+/// Files that Typst code names: images, data, other code. The whole folder is not
+/// opened, since the template of a document could then read the rest of it.
+fn named_files(file: &Path, access: &Access) -> BTreeSet<PathBuf> {
+    fn names(node: &SyntaxNode, out: &mut Vec<String>) {
+        if let Some(text) = node.cast::<ast::Str>() {
+            out.push(text.get().to_string());
+        }
+        node.children().for_each(|child| names(child, out));
+    }
+    let mut found = BTreeSet::new();
+    let mut left = vec![file.to_path_buf()];
+    while let Some(file) = left.pop() {
+        let code = disk::read(&file).ok();
+        let Some(code) = code.and_then(|code| String::from_utf8(code).ok()) else {
+            continue;
+        };
+        let mut texts = Vec::new();
+        names(&parse(&code), &mut texts);
+        let folder = file.parent().unwrap_or(Path::new(""));
+        for text in texts {
+            let path = access.resolve(&folder.join(&text)).ok();
+            let Some(path) = path.filter(|path| path.is_file() && !found.contains(path)) else {
+                continue;
+            };
+            if path.extension().is_some_and(|ext| ext == "typ") {
+                found.insert(path.clone());
+                left.push(path);
+            } else {
+                found.extend(image_files(&path, access));
+            }
+        }
+    }
+    found
 }
 
 fn is_typst(file: &str) -> bool {
@@ -181,12 +221,14 @@ fn is_background(file: &str) -> bool {
 /// Converts the content of the pages, header and footer to Typst. To be called
 /// once all settings are merged. `optional` holds the fields, besides the usual
 /// ones, that can be missing. `opts` is for the texts, and `access` for the
-/// Markdown files, which also read their own folder.
+/// Markdown files, which also read their own folder. The images of these files are
+/// added to `used`.
 pub fn render(
     meta: &mut Metadata,
     optional: &[String],
     opts: &ConvertOptions,
     access: &Access,
+    used: &mut Access,
     warnings: &mut Vec<String>,
 ) -> Result<()> {
     let known: Vec<String> = meta.0.iter().map(|(k, _)| k.clone()).collect();
@@ -201,7 +243,7 @@ pub fn render(
             }
         }
     };
-    let mut notes = Vec::new();
+    let mut notes = Notes::default();
     for (key, value) in &mut meta.0 {
         if let ("logo", Value::Text(path)) = (key.as_str(), &mut *value) {
             *path = picture(path, opts).context("logo")?;
@@ -247,13 +289,14 @@ pub fn render(
                 if let Value::Text(text) = v {
                     check(text, key);
                     let result = convert(text, opts);
-                    notes.extend(result.warnings);
+                    notes.warnings.extend(result.warnings);
                     *v = Value::Typst(format!("[{}]", result.body.trim_end()));
                 }
             }
         }
     }
-    warnings.extend(notes);
+    warnings.extend(notes.warnings);
+    notes.files.iter().for_each(|file| used.allow_file(file));
     Ok(())
 }
 
@@ -270,13 +313,20 @@ fn picture(path: &str, opts: &ConvertOptions) -> Result<String> {
     Ok(source)
 }
 
+/// What the conversion of the pages tells.
+#[derive(Default)]
+struct Notes {
+    warnings: Vec<String>,
+    files: BTreeSet<PathBuf>,
+}
+
 fn page_content(
     path: &str,
     place: &str,
     opts: &ConvertOptions,
     access: &Access,
     check: &mut dyn FnMut(&str, &str),
-    notes: &mut Vec<String>,
+    notes: &mut Notes,
 ) -> Result<String> {
     let file = PathBuf::from(path);
     match file.extension().and_then(|e| e.to_str()) {
@@ -308,7 +358,8 @@ fn page_content(
                     ..opts.clone()
                 },
             );
-            notes.extend(result.warnings);
+            notes.warnings.extend(result.warnings);
+            notes.files.extend(result.files);
             Ok(format!("[\n{}\n]", result.body.trim_end()))
         }
         _ => bail!("{place}: content must be a .md or .typ file ({path})"),
@@ -360,6 +411,7 @@ mod tests {
             &[],
             &ConvertOptions::default(),
             &Access::default(),
+            &mut Access::default(),
             &mut warnings,
         )
         .unwrap();

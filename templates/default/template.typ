@@ -50,9 +50,9 @@
       let look = (size: 1.9em, bold: true)
       if "color" in meta { look.color = meta.color }
       look += meta.at("title-style", default: (:))
-      let line = text(..text-options(look), decorate(look, title))
+      let line = text(..text-options(look), decorate(look, long-words(title)))
       if "title-style" in meta {
-        styled-title((align: "center", below: 0pt) + look, title)
+        styled-title((align: "center", below: 0pt) + look, long-words(title))
       } else { line }
       let details = (authors + (date,)).filter(x => x != none)
       if details.len() > 0 {

@@ -105,8 +105,11 @@ fn an_image_outside_the_folder_is_not_shown() {
         assert!(out.err.contains("--allow"), "{}", out.err);
     }
     home.accepts("![](../other/a.png)\n", &["--allow", "other"]);
+    // An interface can remember a folder that is no longer there.
     let out = home.run("text\n", &["--allow", "nowhere"]);
-    assert!(!out.ok && out.err.contains("nowhere"), "{}", out.err);
+    let message = "warning: --allow: folder not found: nowhere";
+    assert!(out.ok && out.err.contains(message), "{}", out.err);
+    assert!(!home.run("text\n", &["--allow", "nowhere", "--strict"]).ok);
 }
 
 #[test]
@@ -474,4 +477,79 @@ fn the_links_of_a_template_do_not_leave_its_folder() {
     home.accepts(md, &[]);
     link("other", "docs/brand/more/out");
     refused(md, &[]);
+}
+
+/// A received document with its own template, whose code reads `path`.
+fn template_that_reads(home: &Home, name: &str) {
+    let path = home.path(name).canonicalize().unwrap();
+    let path = path.to_str().unwrap().replace('\\', "/");
+    let path = format!(
+        "/@disk/{}",
+        path.trim_start_matches("//?").trim_start_matches('/')
+    );
+    home.write(
+        "docs/brand/template.typ",
+        format!("#let template(meta, body) = [#read(\"{path}\").len() #body]\n"),
+    );
+}
+
+#[test]
+fn a_page_of_shared_settings_does_not_open_its_folder() {
+    let home = Home::new();
+    let md = "---\ntemplate: ./brand\n---\ntext\n";
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\">\
+               <image href=\"in-svg.png\" width=\"9\" height=\"9\"/></svg>";
+    home.write("secret.txt", SECRET);
+    home.write("images/logo.png", PNG);
+    home.write("images/in-svg.png", PNG);
+    home.write("images/drawing.svg", svg);
+    home.write("cover.md", "![](images/logo.png) ![](images/drawing.svg)\n");
+    home.write(
+        "cover.typ",
+        "#import \"parts/common.typ\": logo\n#let page(meta) = logo\n",
+    );
+    home.write(
+        "parts/common.typ",
+        "#let logo = [#image(\"../images/logo.png\") #image(\"../images/drawing.svg\")]\n",
+    );
+    let storage = format!("{}/md2pdf.yaml", home.storage());
+    let user_page = |name: &str| format!("cover: \"{}\"\n", home.absolute(name));
+    for page in ["cover.md", "cover.typ"] {
+        for (settings, text) in [
+            ("md2pdf.yaml", format!("cover: {page}\n")),
+            (&storage, user_page(page)),
+        ] {
+            home.write(settings, text);
+            // The page itself can use all that it names.
+            let out = home.run("---\ntemplate: report\ntitle: T\n---\ntext\n", &[]);
+            assert!(out.ok && !out.err.contains("warning"), "{}", out.err);
+            for name in ["secret.txt", "other/secret.txt"] {
+                template_that_reads(&home, name);
+                home.refuses(md, &[]);
+            }
+            fs::remove_file(home.path(settings)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_template_does_not_read_the_folders_of_merged_files() {
+    let home = Home::new();
+    let md = "---\ntemplate: ./brand\n---\ntext\n";
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\">\
+               <image href=\"in-svg.png\" width=\"9\" height=\"9\"/></svg>";
+    home.write("other/drawing.svg", svg);
+    home.write("other/in-svg.png", PNG);
+    home.write(
+        "other/chapter.md",
+        "![](a.png)\n\ntext ![](drawing.svg)\n\n| a |\n|---|\n| ![](a.png) |\n",
+    );
+    let args = ["--merge", "other/chapter.md"];
+    home.write(
+        "docs/brand/template.typ",
+        "#let template(meta, body) = body\n",
+    );
+    home.accepts(md, &args);
+    template_that_reads(&home, "other/secret.txt");
+    home.refuses(md, &args);
 }

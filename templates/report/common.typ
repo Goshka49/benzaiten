@@ -101,6 +101,20 @@
   ),
 )
 
+// Title whose very long words, such as a hash, are split when they do not fit on a line.
+#let long-words(title) = {
+  if type(title) != str { return title }
+  let fit(word) = box(layout(size => {
+    if measure(word).width <= size.width { word } else { word.clusters().join(h(0.0001pt)) }
+  }))
+  let (parts, at) = ((), 0)
+  for word in title.matches(regex("\\S{20,}")) {
+    parts += (title.slice(at, word.start), fit(word.text))
+    at = word.end
+  }
+  if at == 0 { title } else { (..parts, title.slice(at)).join() }
+}
+
 // Fixed texts in the document language, with the overrides from `labels`.
 #let read-labels(meta) = {
   let all = yaml("labels.yaml")

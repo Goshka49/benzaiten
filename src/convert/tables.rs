@@ -10,6 +10,19 @@ impl<'e> TypstWriter<'_, 'e> {
         let mut depth = 0;
         let outer = self.anchors.replace(String::new());
         self.tables += 1;
+        // `md2pdf-table` splits the long words of the other tables.
+        let merges = |(event, _): &Item| matches!(event, Event::Start(Tag::Cell(cell)) if cell.columns > 1 || cell.rows != 1);
+        let nested = self.tables > 1;
+        let merged = it.content().iter().any(merges);
+        // The place of the probe comes first: the cells depend on what it tells.
+        let (probe, layout) = if nested {
+            Default::default()
+        } else {
+            self.reserve()
+        };
+        let alone = nested || merged || layout.unfit;
+        let outer_cut = self.cut.take();
+        let outer_splits = std::mem::replace(&mut self.splits_words, alone);
         let mut simple = true;
         loop {
             match it.next() {
@@ -23,12 +36,19 @@ impl<'e> TypstWriter<'_, 'e> {
                 }
                 Some(Event::Start(Tag::Cell(cell))) => {
                     let words = cell_words(it.content());
+                    let width = line_width(it.content());
                     simple &= is_text(it.content());
+                    // Without merged cells, the columns follow the cells.
+                    let x = rows.last().map_or(0, |row| row.cells.len());
+                    let cut = layout.cuts.get(x).copied();
+                    self.cut = cut.filter(|cut| *cut > 0 && !layout.unfit);
                     let markup = self.apart(|w| w.blocks(it));
+                    self.cut = None;
                     if let Some(row) = rows.last_mut() {
                         row.cells.push(Cell {
                             markup,
                             words,
+                            width,
                             place: cell,
                             x: 0,
                         });
@@ -44,10 +64,13 @@ impl<'e> TypstWriter<'_, 'e> {
             }
         }
         self.tables -= 1;
+        self.splits_words = outer_splits;
+        self.cut = outer_cut;
         let anchors = std::mem::replace(&mut self.anchors, outer);
         self.add_anchors(anchors);
         self.line = line;
         let caption = self.table_caption.take();
+        let left_out = limit_cells(&mut rows);
         let grid = match Grid::new(rows) {
             Ok(grid) => grid,
             // Not a real table: one block for each cell.
@@ -65,15 +88,28 @@ impl<'e> TypstWriter<'_, 'e> {
                     self.out.push_str(&markup);
                     self.pending_sep = true;
                 }
+                self.rows_left_out(left_out);
                 return;
             }
         };
+        if layout.unfit {
+            self.warn("table too wide for the page: its cells are shown as paragraphs".to_string());
+            self.orient(false);
+            let cells = grid.rows.into_iter().flat_map(|row| row.cells);
+            let cells = cells.map(|cell| cell.markup).filter(|m| !m.is_empty());
+            for markup in caption.into_iter().chain(cells) {
+                self.sep();
+                self.out.push_str(&markup);
+                self.pending_sep = true;
+            }
+            self.rows_left_out(left_out);
+            return;
+        }
         let table = grid.table_call(alignments);
         // Without a caption, a table in a cell is laid out by Typst alone, like
         // one with merged cells.
-        let nested = self.tables > 0;
-        let (table, layout) = if nested {
-            (table, BlockLayout::default())
+        let table = if nested {
+            table
         } else {
             let words = grid.words();
             // The only page that it can be on. A nested block follows the page of
@@ -85,21 +121,34 @@ impl<'e> TypstWriter<'_, 'e> {
                 None if self.opts.auto_landscape => "auto",
                 None => "portrait",
             };
-            let layout = self.measure(format!(
-                "table-probe({words}, {table}, page: \"{page}\", simple: {simple}, merged: {}, \
-                 captioned: {})",
+            let sample = grid.sample(alignments);
+            let long = if grid.is_long() {
+                format!(", long: true, lengths: {}", grid.longest_words())
+            } else {
+                String::new()
+            };
+            self.probes[probe] = format!(
+                "table-probe({words}, {}, page: \"{page}\", simple: {simple}, merged: {}, \
+                 captioned: {}{long})",
+                sample.as_ref().unwrap_or(&table),
                 grid.merged,
                 caption.is_some()
-            ));
+            );
+            self.probes[probe] = take_marks(&self.probes[probe]).0;
             // The text around a nested table can have another look.
             let sizes = match &layout.sizes {
                 Some(sizes) if self.nested == 0 => format!(", sizes: {sizes}"),
-                _ => String::new(),
+                _ => sample.map_or_else(String::new, |sample| format!(", sample: {sample}")),
+            };
+            let split = if layout.cuts.is_empty() {
+                ""
+            } else {
+                ", split: false"
             };
             if grid.merged {
-                (table, layout)
+                table
             } else {
-                (format!("md2pdf-table({words}, {table}{sizes})"), layout)
+                format!("md2pdf-table({words}, {table}{sizes}{split})")
             }
         };
         self.orient(layout.wide);
@@ -123,7 +172,44 @@ impl<'e> TypstWriter<'_, 'e> {
             ),
         });
         self.pending_sep = true;
+        self.rows_left_out(left_out);
     }
+
+    /// Tells that a table goes on, in the PDF and to the author.
+    fn rows_left_out(&mut self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        let text =
+            format!("table with more than {MAX_CELLS} cells: its last {count} rows are not shown");
+        self.sep();
+        self.out.push_str(&format!(
+            "#block(stroke: 0.5pt, inset: 8pt)[⚠ {}]",
+            escape_text(&text)
+        ));
+        self.pending_sep = true;
+        self.warn(text);
+    }
+}
+
+/// Cells of the longest table: Typst takes about 25 KB for each of them.
+const MAX_CELLS: usize = 60_000;
+
+/// Beyond this number of cells, a table is only measured on a sample.
+const LONG: usize = 2000;
+
+/// Removes the last rows of a table that is too long. Returns their number.
+fn limit_cells(rows: &mut Vec<Row>) -> usize {
+    let mut cells = 0;
+    let kept = rows.iter().take_while(|row| {
+        cells += row.cells.len();
+        cells <= MAX_CELLS
+    });
+    // The number of columns limits a row alone.
+    let kept = kept.count().max(1);
+    let left_out = rows.len().saturating_sub(kept);
+    rows.truncate(kept);
+    left_out
 }
 
 /// Table row.
@@ -138,6 +224,8 @@ pub(super) struct Row {
 pub(super) struct Cell {
     pub(super) markup: String,
     pub(super) words: Vec<Word>,
+    /// Estimated width of its longest line, to compare the cells of a column.
+    pub(super) width: usize,
     /// Attributes: alignment, columns and rows that it takes.
     pub(super) place: html::Cell,
     /// First column.
@@ -284,6 +372,69 @@ impl Grid {
 
     /// Full `table(...)` call.
     pub(super) fn table_call(&self, alignments: &[Alignment]) -> String {
+        let rows = self.rows.iter().enumerate().map(|(y, row)| {
+            let cells = row.cells.iter().map(|c| self.cell_call(c, y));
+            let mark = format!("{MARK}{}{MARK}", row.line);
+            (y, mark, cells.collect())
+        });
+        self.call(alignments, rows)
+    }
+
+    /// Whether the table has too many cells to measure them all. It never fits on a
+    /// page then.
+    fn is_long(&self) -> bool {
+        self.rows.len() * self.columns > LONG
+    }
+
+    /// Estimated width of the longest word of each column, as a Typst array.
+    fn longest_words(&self) -> String {
+        let mut longest = vec![1; self.columns];
+        for cell in self.rows.iter().flat_map(|row| &row.cells) {
+            let words = cell.words.iter().map(|word| word.width);
+            longest[cell.x] = words.fold(longest[cell.x], usize::max);
+        }
+        let longest: Vec<String> = longest.iter().map(usize::to_string).collect();
+        format!("({},)", longest.join(", "))
+    }
+
+    /// Table with the same columns as a long one, but only their widest cells.
+    fn sample(&self, alignments: &[Alignment]) -> Option<String> {
+        /// Cells kept in each column: their real width depends on the font.
+        const KEPT: usize = 8;
+        // The first row has a style of its own.
+        let first = self.header.max(1);
+        if !self.is_long() || self.merged || self.rows.len() <= first + KEPT {
+            return None;
+        }
+        let mut columns: Vec<Vec<(usize, usize)>> = vec![Vec::new(); self.columns];
+        for (y, row) in self.rows.iter().enumerate().skip(first) {
+            for (column, cell) in columns.iter_mut().zip(&row.cells) {
+                column.push((cell.width, y));
+            }
+        }
+        for column in &mut columns {
+            column.sort_by_key(|(width, _)| std::cmp::Reverse(*width));
+        }
+        let start = (0..first).map(|y| {
+            let cells = self.rows[y].cells.iter().map(|c| self.cell_call(c, y));
+            (y, String::new(), cells.collect())
+        });
+        let widest = (0..KEPT).map(|n| {
+            let cells = columns.iter().enumerate().map(|(x, column)| {
+                let y = column[n].1;
+                self.cell_call(&self.rows[y].cells[x], y)
+            });
+            (first + n, String::new(), cells.collect())
+        });
+        Some(self.call(alignments, start.chain(widest)))
+    }
+
+    /// `table(...)` call, from the number, the mark and the cells of each row.
+    fn call(
+        &self,
+        alignments: &[Alignment],
+        rows: impl Iterator<Item = (usize, String, Vec<String>)>,
+    ) -> String {
         let mut out = format!("table(\n  columns: {},\n", self.columns);
         if alignments.iter().any(|a| *a != Alignment::None) {
             let names: Vec<&str> = alignments
@@ -297,10 +448,8 @@ impl Grid {
                 .collect();
             out.push_str(&format!("  align: ({},),\n", names.join(", ")));
         }
-        for (y, row) in self.rows.iter().enumerate() {
-            let mark = format!("{MARK}{}{MARK}", row.line);
-            let cells = row.cells.iter().map(|c| self.cell_call(c, y));
-            let cells = cells.collect::<Vec<_>>().join(", ");
+        for (y, mark, cells) in rows {
+            let cells = cells.join(", ");
             let first = if y == 0 && self.header > 0 {
                 "table.header("
             } else {
@@ -353,6 +502,8 @@ pub(super) struct Word {
     /// Typst markup, with the style of the text: bold and code are wider.
     pub(super) markup: String,
     pub(super) chars: usize,
+    /// See `letter_width`.
+    width: usize,
 }
 
 /// Whether a cell only holds lines of text: without enough room, they wrap, and
@@ -369,6 +520,42 @@ fn is_text(items: &[Item]) -> bool {
         _ => false,
     })
 }
+
+/// Estimated width of the longest line of a cell. See `letter_width`.
+fn line_width(items: &[Item]) -> usize {
+    let (mut longest, mut line) = (0, 0);
+    for (event, _) in items {
+        match event {
+            Event::Text(text) => line += text.chars().map(letter_width).sum::<usize>(),
+            Event::Code(text) => line += CODE_WIDTH * text.chars().count(),
+            Event::Math { latex, .. } => line += 10 * formula_text(latex).chars().count(),
+            Event::SoftBreak => line += letter_width(' '),
+            // Its size is not known here: such a cell is measured.
+            Event::Image(_) => line += 10_000,
+            Event::HardBreak => line = 0,
+            Event::Start(tag) if !tag.is_inline() => line = 20,
+            _ => {}
+        }
+        longest = longest.max(line);
+    }
+    longest
+}
+
+/// Estimated width of a character, in tenths of an average letter. Only the ones of the
+/// same table are compared.
+pub(super) fn letter_width(c: char) -> usize {
+    match c {
+        'i' | 'j' | 'l' | 'I' | '.' | ',' | ';' | ':' | '\'' | '|' | '!' | ' ' => 5,
+        'f' | 'r' | 't' | '(' | ')' | '-' | '/' => 7,
+        'm' | 'w' | 'M' | 'W' | '@' | '%' => 17,
+        c if c.is_uppercase() => 14,
+        '\u{2e80}'.. => 20,
+        _ => 10,
+    }
+}
+
+/// The same in code, where all the letters have one width.
+pub(super) const CODE_WIDTH: usize = 12;
 
 /// Words of a cell, cut where Typst can break a line.
 pub(super) fn cell_words(items: &[Item]) -> Vec<Word> {
@@ -426,6 +613,7 @@ pub(super) fn cell_words(items: &[Item]) -> Vec<Word> {
     for end in segmenter.segment_str(&text).filter(|end| *end > 0) {
         let end_of_word = start + text[start..end].trim_end().len();
         let mut markup = String::new();
+        let mut width = 0;
         while first < pieces.len() && first_offset + pieces[first].0.len() <= start {
             first_offset += pieces[first].0.len();
             first += 1;
@@ -439,6 +627,11 @@ pub(super) fn cell_words(items: &[Item]) -> Vec<Word> {
             let to = end_of_word.min(offset + piece.len());
             if from < to {
                 let part = &piece[from - offset..to - offset];
+                width += if *code {
+                    CODE_WIDTH * part.chars().count()
+                } else {
+                    part.chars().map(letter_width).sum::<usize>()
+                };
                 let mut part = if *code {
                     raw_call(part)
                 } else {
@@ -458,6 +651,7 @@ pub(super) fn cell_words(items: &[Item]) -> Vec<Word> {
             words.push(Word {
                 markup,
                 chars: text[start..end_of_word].chars().count(),
+                width,
             });
         }
         start = end;

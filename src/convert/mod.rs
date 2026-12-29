@@ -8,10 +8,10 @@ use crate::fix::Fix;
 use crate::html::{self, Event, Image, Item, Tag};
 use crate::layout::BlockLayout;
 use crate::{compile, remote, template::Template};
-use icu_segmenter::LineSegmenter;
+use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
 use pulldown_cmark::{Alignment, Options, Parser};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -34,8 +34,8 @@ pub use bibliography::Citation;
 use bibliography::{cited, drop_broken, has_citation, limit_citations, read_citations, SourceList};
 pub use chapters::{convert_chapters, Chapter};
 use code::*;
-pub(crate) use images::check_image;
 use images::*;
+pub(crate) use images::{check_image, image_files};
 use math::read_formulas;
 use mermaid::is_mermaid;
 use tables::*;
@@ -112,6 +112,8 @@ pub struct ConvertResult {
     pub lines: Vec<(usize, usize)>,
     /// Typst probe of each block to measure, in document order.
     pub probes: Vec<String>,
+    /// Files of the disk that the images need, by their canonical path.
+    pub files: BTreeSet<PathBuf>,
 }
 
 /// Converts Markdown to Typst markup without measurements: everything is
@@ -385,6 +387,8 @@ struct TypstWriter<'a, 'e> {
     zone: Option<(Zone, usize)>,
     layouts: &'a [BlockLayout],
     probes: Vec<String>,
+    /// See `ConvertResult`.
+    files: BTreeSet<PathBuf>,
     /// Start of the headings just written: they follow the wide block they
     /// introduce onto its landscape page.
     headings_at: Option<usize>,
@@ -418,6 +422,13 @@ struct TypstWriter<'a, 'e> {
     in_link: bool,
     /// Inside a heading, a line break in the markup would end it.
     in_heading: bool,
+    /// Inside a caption, which references and lists show again.
+    in_caption: bool,
+    /// Very long words are split here when they do not fit.
+    splits_words: bool,
+    /// Longest part of a word in a narrow column of a long table, as `letter_width`
+    /// counts it.
+    cut: Option<usize>,
     /// List of the sources, if it is not written yet.
     source_list: &'a mut SourceList,
 }
@@ -446,6 +457,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             zone: None,
             layouts: &[],
             probes: Vec::new(),
+            files: BTreeSet::new(),
             headings_at: None,
             targets,
             numbered: HashSet::new(),
@@ -461,6 +473,9 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             anchors: None,
             in_link: false,
             in_heading: false,
+            in_caption: false,
+            splits_words: true,
+            cut: None,
             source_list,
         }
     }
@@ -508,6 +523,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             heading: None,
             lines,
             probes: self.probes,
+            files: self.files,
         }
     }
 
@@ -617,9 +633,18 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
 
     /// Records the probe of a block and returns its measurement, if known.
     fn measure(&mut self, probe: String) -> BlockLayout {
-        let layout = self.layouts.get(self.probes.len()).cloned();
-        self.probes.push(take_marks(&probe).0);
-        layout.unwrap_or_default()
+        let (place, layout) = self.reserve();
+        self.probes[place] = take_marks(&probe).0;
+        layout
+    }
+
+    /// Keeps the place of a probe that is not written yet, and returns its
+    /// measurement, if known.
+    fn reserve(&mut self) -> (usize, BlockLayout) {
+        let place = self.probes.len();
+        // Measures nothing.
+        self.probes.push("(false, false, false)".to_string());
+        (place, self.layouts.get(place).cloned().unwrap_or_default())
     }
 
     /// Layout marker.
@@ -940,16 +965,43 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             self.out.push_str(&format!(
                 "#link(\"{}\")[{}]",
                 escape_string(url),
-                escape_text(url)
+                split_text(url)
             ));
             rest = after;
         }
         self.push_text(rest);
     }
 
+    /// Writes text. A line can end inside its very long words.
+    fn push_text(&mut self, text: &str) {
+        if let Some(length) = self.cut {
+            for (i, part) in cut_words(text, length, letter_width).enumerate() {
+                if i > 0 {
+                    self.out.push_str("#md2pdf-gap;");
+                }
+                self.push_escaped(part);
+            }
+            return;
+        }
+        let mut rest = text;
+        while let Some((before, word, after)) = split_long_word(rest).filter(|_| self.splits_words)
+        {
+            self.push_escaped(before);
+            self.end_call();
+            // The outline of the PDF and the references only read the text of an
+            // element, not what is laid out in a box.
+            let split = self.in_heading || self.in_caption;
+            let call = if split { "split" } else { "fit" };
+            let word = escape_string(word);
+            self.out.push_str(&format!("#md2pdf-{call}(\"{word}\");"));
+            rest = after;
+        }
+        self.push_escaped(rest);
+    }
+
     /// Escapes text after what is already written: together, they must not form
     /// a Typst token either.
-    fn push_text(&mut self, text: &str) {
+    fn push_escaped(&mut self, text: &str) {
         let Some(first) = text.chars().next() else {
             return;
         };
@@ -1207,7 +1259,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             Some(target) => format!(
                 "#md2pdf-ref(\"{}\")[{}]",
                 target.label,
-                escape_text(&target.text.replace(is_newline, " "))
+                split_text(&target.text)
             ),
             None => format!("#link({address})[{text}]"),
         });
@@ -1329,7 +1381,9 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
     /// Caption of a table. The anchors inside are written before it.
     fn caption(&mut self, it: &mut Events<'e>) -> String {
         let outer = self.anchors.replace(String::new());
+        let in_caption = std::mem::replace(&mut self.in_caption, true);
         let caption = self.apart(|w| w.blocks(it));
+        self.in_caption = in_caption;
         let anchors = std::mem::replace(&mut self.anchors, outer);
         self.add_anchors(anchors);
         caption
@@ -1383,6 +1437,18 @@ pub fn link_problem(url: &str) -> Option<&'static str> {
     (!known || network).then_some("with an address of a kind that is not accepted")
 }
 
+/// Markup of a plain text whose very long words can be split.
+fn split_text(text: &str) -> String {
+    let text = text.replace(is_newline, " ");
+    let (mut out, mut rest) = (String::new(), &*text);
+    while let Some((before, word, after)) = split_long_word(rest) {
+        let (before, word) = (escape_text(before), escape_string(word));
+        out.push_str(&format!("{before}#md2pdf-split(\"{word}\");"));
+        rest = after;
+    }
+    out + &escape_text(rest)
+}
+
 /// Whether markup ends with the `]` of a call, and not with an escaped one.
 fn ends_with_call(markup: &str) -> bool {
     markup
@@ -1404,6 +1470,72 @@ fn trim_markup(markup: &str) -> &str {
         markup = markup[..markup.len() - 1].trim_end();
     }
     markup
+}
+
+/// Cuts the words of a text so that no part is longer than `length`, unless it is one
+/// letter. A gap goes between the parts.
+fn cut_words(text: &str, length: usize, width: fn(char) -> usize) -> impl Iterator<Item = &str> {
+    let segmenter = GraphemeClusterSegmenter::new();
+    let ends: Vec<usize> = segmenter.segment_str(text).skip(1).collect();
+    let (mut start, mut taken, mut cuts) = (0, 0, vec![0]);
+    for end in ends {
+        // Marks above a letter take no room.
+        let letter = text[start..end].chars().next();
+        match letter.filter(|c| !c.is_whitespace()).map(width) {
+            None => taken = 0,
+            Some(more) if taken > 0 && taken + more > length => {
+                cuts.push(start);
+                taken = more;
+            }
+            Some(more) => taken += more,
+        }
+        start = end;
+    }
+    cuts.push(text.len());
+    let parts = (1..cuts.len()).map(move |i| &text[cuts[i - 1]..cuts[i]]);
+    parts.collect::<Vec<_>>().into_iter()
+}
+
+/// Finds a word that can be too long for a line: (text before, word, text after). It
+/// is cut where Typst can already break a line. The words of a language are left to
+/// its hyphenation, and scripts that join their letters are never split.
+fn split_long_word(text: &str) -> Option<(&str, &str, &str)> {
+    /// The narrowest places hold about as many characters on a line.
+    const MIN: usize = 30;
+    const MIN_LETTERS: usize = 50;
+    let is_separate = |c: char| c < '\u{590}' || ('\u{2010}'..'\u{2e80}').contains(&c);
+    let is_long = |word: &str| {
+        let count = word.chars().count();
+        let inside = word.trim_matches(|c: char| !c.is_alphanumeric());
+        count >= MIN
+            && (count >= MIN_LETTERS || !inside.chars().all(char::is_alphabetic))
+            && word.chars().all(is_separate)
+    };
+    let mut start = 0;
+    for run in text.split_inclusive(char::is_whitespace) {
+        if run.contains("://") {
+            // Typst breaks an address where letters and digits meet, but for its end.
+            let url = run.trim_end();
+            let end = url.trim_end_matches(char::is_alphabetic).len();
+            if is_long(&url[end..]) {
+                let (from, to) = (start + end, start + url.len());
+                return Some((&text[..from], &text[from..to], &text[to..]));
+            }
+        } else if run.len() > MIN {
+            let segmenter = LineSegmenter::new_for_non_complex_scripts(Default::default());
+            let mut from = 0;
+            for to in segmenter.segment_str(run).filter(|to| *to > 0) {
+                let word = run[from..to].trim_end();
+                if is_long(word) {
+                    let (from, to) = (start + from, start + from + word.len());
+                    return Some((&text[..from], &text[from..to], &text[to..]));
+                }
+                from = to;
+            }
+        }
+        start += run.len();
+    }
+    None
 }
 
 /// Finds a web address: (text before, address, text after).

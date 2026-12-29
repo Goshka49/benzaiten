@@ -88,9 +88,14 @@ A table preceded by a `Table: Breakdown by lot` paragraph gets a numbered captio
 The columns of a table share the width of the page without cutting any word. A
 word is split only when the table fits neither in portrait nor in landscape. The
 text of the cells is never justified. A table with merged cells, in HTML, does not have
-this protection: a very long word can leave its column.
+this protection: only its words of 30 characters or more are split.
 
-The cells of a table with more than 500 columns are shown as paragraphs, with a warning.
+The cells of a table with more than 500 columns are shown as paragraphs, with a warning. A
+table shows up to 60,000 cells, such as 20 columns and 3,000 rows: the PDF and a warning
+tell how many rows are left out.
+
+In the text and in code, a word that is longer than a line, such as a hash or a token,
+goes on the next line. Nothing is added there: it can be copied from the PDF as it is.
 
 ## Links
 

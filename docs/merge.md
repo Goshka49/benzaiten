@@ -60,7 +60,8 @@ merged stays an ordinary link.
 ## Images and access
 
 The images of a file are relative to its own folder. Each file reads its own folder and those
-of `--allow`, but not the folders of the other files. What the settings of the first file name
+of `--allow`, but not the folders of the other files. The Typst code of a template only reads
+the images that these files show, not the rest of their folders. What the settings of the first file name
 (cover, logo, template) follows the [usual
 rules](settings.md#files-that-a-document-can-read).
 
