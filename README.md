@@ -32,7 +32,7 @@ and the `md2pdf` command.
 
 ### Desktop application
 
-From version 0.6.0 on, download the installer from the
+Download the installer from the
 [releases page](https://github.com/Goshka49/md2pdf/releases):
 
 | Computer | Installer |
