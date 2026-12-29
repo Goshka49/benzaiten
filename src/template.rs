@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Context, Error, Result};
 
 use crate::access::{is_below, Access, Refusal};
+use crate::fix::Outside;
 use crate::meta::{self, Metadata};
 use crate::{disk, office, storage};
 
@@ -126,7 +127,9 @@ impl Template {
         if is_path(spec) {
             let dir = base_dir.join(spec);
             let dir = match limit.map(|access| access.resolve(&dir)) {
-                Some(Err(Refusal::Outside)) => bail!("template: {}", outside(&dir)),
+                Some(Err(Refusal::Outside)) => {
+                    return Err(Error::new(Outside(dir)).context("template"))
+                }
                 Some(Ok(found)) => found,
                 _ => dir,
             };
@@ -311,7 +314,9 @@ fn check_links(path: &Path, access: &Access, seen: &mut BTreeSet<PathBuf>) -> Re
     let real = match access.resolve(path) {
         Ok(real) => real,
         Err(Refusal::Missing) => return Ok(()),
-        Err(Refusal::Outside) => bail!("template: {}", outside(path)),
+        Err(Refusal::Outside) => {
+            return Err(Error::new(Outside(path.to_path_buf())).context("template"))
+        }
     };
     if !seen.insert(real.clone()) {
         return Ok(());
@@ -405,16 +410,6 @@ pub fn available() -> Vec<(String, Origin)> {
         }
     }
     found.into_iter().collect()
-}
-
-/// Error message for a path that a document or a template cannot use.
-pub fn outside(path: &Path) -> String {
-    let path = crate::access::target(path);
-    let folder = path.parent().unwrap_or(&path).display().to_string();
-    format!(
-        "{} is outside the folder of the file that names it: to accept it, add --allow \"{folder}\"",
-        path.display()
-    )
 }
 
 /// Folder of a template of the storage folder.

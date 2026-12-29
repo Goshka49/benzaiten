@@ -18,6 +18,7 @@ pub mod directives;
 mod disk;
 mod document;
 pub mod escape;
+mod fix;
 mod html;
 pub mod layout;
 mod lists;
@@ -43,6 +44,7 @@ pub mod watch;
 #[cfg(feature = "cli")]
 pub use cli::{prepare, run, say, Args};
 pub use document::{assemble, Document, Input, CONFIG_FILE, DEFAULT_STYLE};
+pub use fix::Fix;
 pub use options::Options;
 
 use std::path::{Path, PathBuf};

@@ -153,7 +153,7 @@ pub fn is_below(path: &Path) -> bool {
         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
 }
 
-fn is_network(path: &Path) -> bool {
+pub(crate) fn is_network(path: &Path) -> bool {
     cfg!(windows) && is_windows_network(&path.to_string_lossy())
 }
 

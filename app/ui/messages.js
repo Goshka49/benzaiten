@@ -40,8 +40,13 @@ export function messagePanel(onFix) {
       icon(level),
       h("span", { class: "spoken", text: `${t(`level.${level}`)}: ` }),
       // The user has to see the folder that the button allows.
-      h("p", { text: fix && fix.folder ? `${text}\n${t("folderOf", { name: fix.folder })}` : text }),
+      h("p", { text }),
     );
+    // Apart from the text, which can quote the document.
+    if (fix && fix.folder) {
+      const name = fix.folder.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "\ufffd");
+      row.querySelector("p").append(h("strong", { class: "folder", text: t("folderOf", { name }) }));
+    }
     if (fix) {
       const allow = fix.kind === "allow";
       const action = button({

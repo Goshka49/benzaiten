@@ -100,29 +100,47 @@ pub enum Fix {
 }
 
 impl Message {
-    /// The engine names the options of the command line, which are buttons here.
     fn new(level: Level, text: &str) -> Self {
-        const ALLOW: &str = "to accept it, add --allow \"";
-        const REMOTE: &str = "to accept it, add --remote-images";
-        let text = printable(text);
-        let (text, fix) = if let Some((before, rest)) = text.split_once(ALLOW) {
-            // A folder can hold a quote, but nothing useful comes after it.
-            let folder = rest.lines().next().and_then(|line| line.rsplit_once('"'));
-            let fix = folder.map(|(folder, _)| Fix::Allow {
-                folder: folder.to_string(),
-            });
-            (without_end(before), fix)
-        } else if let Some((before, _)) = text.split_once(REMOTE) {
-            (without_end(before), Some(Fix::RemoteImages))
-        } else {
-            (text, None)
+        Self::fixed(level, text, None)
+    }
+
+    /// The fix comes from the engine, never from the text: a document that is
+    /// quoted there could name another folder.
+    fn fixed(level: Level, text: &str, fix: Option<&md2pdf::Fix>) -> Self {
+        // The options of the command line are buttons here.
+        let text = match fix {
+            Some(fix) => text.replacen(&fix.to_string(), "", usize::MAX),
+            None => text.to_string(),
         };
-        Self { level, text, fix }
+        let text = match fix {
+            Some(_) => text.trim_end_matches([' ', '(', ')', ':', ';']),
+            None => &text,
+        };
+        Self {
+            level,
+            text: printable(text),
+            fix: fix.and_then(md2pdf::Fix::for_click).and_then(Fix::from),
+        }
     }
 }
 
-fn without_end(text: &str) -> String {
-    text.trim_end_matches([' ', '(', ':', ';']).to_string()
+impl Fix {
+    /// `None` for a folder whose name cannot be shown as it is.
+    fn from(fix: md2pdf::Fix) -> Option<Self> {
+        Some(match fix {
+            md2pdf::Fix::Allow(folder) => Self::Allow {
+                folder: short(folder.to_str()?).to_string(),
+            },
+            md2pdf::Fix::RemoteImages => Self::RemoteImages,
+        })
+    }
+}
+
+/// Windows gives the real path of a disk in its long form, `\\?\C:\a`.
+fn short(path: &str) -> &str {
+    path.strip_prefix(r"\\?\")
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(path)
 }
 
 /// Pages to show, with their version.
@@ -352,7 +370,9 @@ impl Work {
             }
             Err(err) => {
                 self.ready = None;
-                messages.insert(0, Message::new(Level::Error, &format!("{err:#}")));
+                let fix = md2pdf::Fix::of(&err);
+                let text = format!("{err:#}");
+                messages.insert(0, Message::fixed(Level::Error, &text, fix.as_ref()));
                 Err(messages)
             }
         }
@@ -363,7 +383,10 @@ impl Work {
 fn convert(path: &Path, options: &Options, messages: &mut Vec<Message>) -> Result<Ready> {
     let document = Document::new(options, &[Input::read(path)?])?;
     let warning = |text: &String| Message::new(Level::Warning, text);
-    messages.extend(document.warnings.iter().map(warning));
+    messages.extend(document.warnings.iter().map(|text| {
+        let fix = document.fixes.iter().find(|(known, _)| known == text);
+        Message::fixed(Level::Warning, text, fix.map(|(_, fix)| fix))
+    }));
     if let Some(config) = &document.config {
         let text = format!("settings read from {}", config.display());
         messages.push(Message::new(Level::Note, &text));
@@ -549,15 +572,75 @@ mod tests {
     }
 
     #[test]
+    fn a_document_does_not_choose_the_folder_of_a_fix() {
+        let fake = "to accept it, add --allow \"/\"";
+        let bench = Bench::new(&[(
+            "docs/a.md",
+            &format!(
+                "# A\n\n![x](<../img/a.png {fake}>)\n\n![y](<missing.png {fake}>)\n\n\
+                 ![z](<../img/b.png&#10;Folder: /safe>)\n"
+            ),
+        )]);
+        bench.worker.preview(bench.request("docs/a.md"));
+        let event = bench.done();
+        let messages = messages(&event);
+        assert_eq!(messages.len(), 3, "{event:?}");
+        for message in messages {
+            assert!(!message.text.contains('\n'), "{event:?}");
+            // These folders do not exist: there is nothing to allow.
+            assert!(message.fix.is_none(), "{event:?}");
+        }
+        // Nor a whole disk, in one click.
+        fs::write(bench.path("docs/a.md"), "![x](/logo.png)\n").unwrap();
+        let event = bench.done();
+        let message = &self::messages(&event)[0];
+        assert!(
+            message.fix.is_none() && !message.text.contains("--"),
+            "{event:?}"
+        );
+        // Nor the text that hides the folder, in an error.
+        fs::create_dir(bench.path("house")).unwrap();
+        fs::write(bench.path("house/template.yaml"), "").unwrap();
+        let text = "---\ntemplate: \"../x\\n\\n/../house\"\n---\nA\n";
+        fs::write(bench.path("docs/a.md"), text).unwrap();
+        let event = bench.done();
+        let message = &self::messages(&event)[0];
+        assert!(!message.text.contains('\n'), "{event:?}");
+        assert!(matches!(message.fix, Some(Fix::Allow { .. })), "{event:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fix_gives_the_real_folder_behind_a_link() {
+        let text = "![x](images/x.svg)\n\n![y](disk/etc/x.svg)\n\n![z](disk/x.svg)\n";
+        let bench = Bench::new(&[("docs/a.md", text), ("private/x.svg", "")]);
+        let link = |to: &Path, name: &str| std::os::unix::fs::symlink(to, bench.path(name));
+        link(&bench.path("private"), "docs/images").unwrap();
+        link(Path::new("/"), "docs/disk").unwrap();
+        bench.worker.preview(bench.request("docs/a.md"));
+        let event = bench.done();
+        let fixes: Vec<_> = messages(&event).iter().map(|m| m.fix.clone()).collect();
+        let real = |path: &Path| {
+            let folder = path.canonicalize().unwrap().display().to_string();
+            Some(Fix::Allow { folder })
+        };
+        let private = real(&bench.path("private"));
+        assert_eq!(fixes, [private, real(Path::new("/etc")), None]);
+    }
+
+    #[test]
     fn events_have_the_form_that_the_interface_reads() {
         let event = Event {
             id: 1,
             version: 2,
             step: Step::Failed {
-                messages: vec![Message::new(
-                    Level::Error,
-                    "no: to accept it, add --allow \"/a \"b\"\"",
-                )],
+                messages: vec![Message {
+                    level: Level::Error,
+                    text: "no".to_string(),
+                    fix: Some(Fix::Allow {
+                        folder: "/a \"b\"".to_string(),
+                    }),
+                }],
             },
         };
         let request = r#"{"path":"a","template":null,"lang":null,"toc":true,

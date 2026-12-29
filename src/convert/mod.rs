@@ -4,6 +4,7 @@ use crate::access::{Access, Refusal};
 use crate::directives::{Directive, List, Zone};
 use crate::disk;
 use crate::escape::{escape_string, escape_text, is_newline};
+use crate::fix::Fix;
 use crate::html::{self, Event, Image, Item, Tag};
 use crate::layout::BlockLayout;
 use crate::{compile, remote, template::Template};
@@ -100,6 +101,8 @@ impl Default for ConvertOptions {
 pub struct ConvertResult {
     pub body: String,
     pub warnings: Vec<String>,
+    /// Warnings that an option would solve, with their exact text.
+    pub fixes: Vec<(String, Fix)>,
     /// Title extracted from the Markdown (see `extract_title`).
     pub title: Option<String>,
     /// Title of the document, even when it stays in the body.
@@ -371,6 +374,7 @@ struct TypstWriter<'a, 'e> {
     /// Line of the Markdown being written.
     line: usize,
     warnings: Vec<(usize, String)>,
+    fixes: Vec<(usize, String, Fix)>,
     pending_sep: bool,
     landscape_open: bool,
     /// Depth of the current quotes and lists: Typst does not allow page changes
@@ -434,6 +438,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             inline_depth: 0,
             line: 1,
             warnings: Vec::new(),
+            fixes: Vec::new(),
             pending_sep: false,
             landscape_open: false,
             nested: 0,
@@ -483,16 +488,22 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         lines.iter_mut().for_each(|(_, line)| *line += skipped);
         // In the order of the document.
         self.warnings.sort_by_key(|(line, _)| *line);
-        let warnings = self.warnings.into_iter().map(|(line, message)| {
-            if self.opts.first_line.is_some() {
+        let numbered = self.opts.first_line.is_some();
+        let placed = |line: usize, message: String| {
+            if numbered {
                 format!("line {}: {message}", line + skipped)
             } else {
                 message
             }
-        });
+        };
+        let warnings = self.warnings.into_iter();
+        let fixes = self.fixes.into_iter();
         ConvertResult {
             body,
-            warnings: warnings.collect(),
+            warnings: warnings.map(|(line, text)| placed(line, text)).collect(),
+            fixes: fixes
+                .map(|(line, text, fix)| (placed(line, text), fix))
+                .collect(),
             title: None,
             heading: None,
             lines,
