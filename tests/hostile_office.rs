@@ -1045,3 +1045,49 @@ fn parts_in_utf_16_are_read() {
         "{text}"
     );
 }
+
+#[test]
+fn drawings_of_a_model_are_measured() {
+    let svg = |entities: &str, content: &str| {
+        format!(
+            "<!DOCTYPE svg [{entities}]><svg xmlns=\"http://www.w3.org/2000/svg\" \
+             xmlns:x=\"http://www.w3.org/1999/xlink\" width=\"9\" height=\"9\">{content}</svg>"
+        )
+    };
+    let long = format!("<!ENTITY a \"{}\">", "x".repeat(200_000));
+    let mut used = "<g id=\"a0\"><path d=\"M0 0h9v9z\"/></g>".to_string();
+    for i in 1..40 {
+        let inside = format!("<use x:href=\"#a{}\"/>", i - 1).repeat(2);
+        used.push_str(&format!("<g id=\"a{i}\">{inside}</g>"));
+    }
+    let short = "<!ENTITY a \"http://ns.adobe.com/\">";
+    for (data, read) in [
+        (
+            svg(&long, &format!("<desc>{}</desc>", "&a;".repeat(60_000))),
+            false,
+        ),
+        (svg("", &used), false),
+        (
+            svg(short, "<desc>&a;</desc><rect width=\"5\" height=\"5\"/>"),
+            true,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "<w:p><w:r><w:t>Cover</w:t></w:r><w:r><w:drawing><wp:inline>\
+             <wp:extent cx=\"127000\" cy=\"127000\"/><a:graphic><a:graphicData><a:pic>\
+             <a:blip r:embed=\"i\"/></a:pic></a:graphicData></a:graphic></wp:inline>\
+             </w:drawing></w:r></w:p>";
+        let link = "<Relationship Id=\"i\" Type=\"x/image\" Target=\"a.svg\"/>";
+        let body = format!("{body}{PAGE_BREAK}{BODY}");
+        let model = word_with(
+            dir.path(),
+            &body,
+            "",
+            link,
+            &[("word/a.svg", data.as_bytes())],
+        );
+        let notes = notes_of(dir.path(), &model);
+        assert_eq!(!notes.contains("SVG image skipped"), read, "{notes}");
+        assert_eq!(dir.path().join("brand/images/image-1.svg").is_file(), read);
+    }
+}

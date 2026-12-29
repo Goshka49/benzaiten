@@ -46,7 +46,7 @@ reason. The rest of the PDF is not affected.
 
 - Only `https://` addresses, without a password. Redirects too, 5 at most.
 - PNG, JPEG, GIF, WebP and SVG, recognized by their content. An SVG that shows
-  other files or addresses, or that declares entities, is refused.
+  other files or addresses, or that declares long entities, is refused.
 - At most 20 MB and 20 seconds for an image, 100 images, 100 MB and 60 seconds
   for a document.
 - Only servers of the public Internet: a document cannot reach your computer or

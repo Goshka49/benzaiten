@@ -1,8 +1,10 @@
 //! Images: search, checks and markup.
 
-use std::io::Read;
-
 use super::*;
+#[cfg(test)]
+pub(super) use crate::check::decode_base64;
+pub(super) use crate::check::strip_scheme;
+use crate::check::{self, data_bytes, is_huge, TOO_LARGE, UNREADABLE};
 use crate::one_line;
 use crate::watch;
 
@@ -167,8 +169,11 @@ impl<'e> TypstWriter<'_, 'e> {
         let dest = one_line(&short_url(&image.dest));
         let (shown, warning, fix) = match problem {
             Problem::Local(problem) => {
-                let fix = (problem == OUTSIDE)
-                    .then(|| Fix::allow(&self.opts.base_dir.join(decode(&image.dest))));
+                let place = self.opts.base_dir.join(decode(&image.dest));
+                let fix = match problem {
+                    OUTSIDE => Fix::advice(&place),
+                    _ => None,
+                };
                 let hint = fix
                     .iter()
                     .map(|fix| format!(" ({fix})"))
@@ -282,14 +287,6 @@ pub(super) fn standalone_images(items: &[Item]) -> Option<Vec<(Image, usize)>> {
     (!images.is_empty()).then_some(images)
 }
 
-/// Text after the scheme of an address, in any case.
-pub(super) fn strip_scheme<'u>(url: &'u str, scheme: &str) -> Option<&'u str> {
-    let start = url.get(..scheme.len())?;
-    start
-        .eq_ignore_ascii_case(scheme)
-        .then(|| &url[scheme.len()..])
-}
-
 /// Address of an image for a message: the one that holds the image is cut.
 pub(super) fn short_url(url: &str) -> Cow<'_, str> {
     pub(super) const MAX: usize = 40;
@@ -301,34 +298,10 @@ pub(super) fn short_url(url: &str) -> Cow<'_, str> {
     }
 }
 
-pub(super) const UNREADABLE: &str = "unreadable image";
-
-pub(super) const TOO_LARGE: &str = "image too large";
-
 pub(super) const UNSUPPORTED: &str = "unsupported image format";
 
 /// The size limit of a JPEG only appears when the PDF is written.
 pub(super) const MAX_JPEG: u32 = 16_384;
-
-/// Content of an address, after `data:`.
-fn data_bytes(url: &str) -> Result<Vec<u8>, &'static str> {
-    const MAX: usize = remote::MAX_SIZE;
-
-    let (kind, content) = url.split_once(',').ok_or(UNREADABLE)?;
-    let base64 = kind.trim_end().to_ascii_lowercase().ends_with(";base64");
-    // Each byte takes 4/3 characters, or three with `%`.
-    if content.len() > 4 * MAX {
-        return Err(TOO_LARGE);
-    }
-    let mut data: Vec<u8> = percent_encoding::percent_decode_str(content).collect();
-    if base64 {
-        data = decode_base64(&data).ok_or(UNREADABLE)?;
-    }
-    if data.len() > MAX {
-        return Err(TOO_LARGE);
-    }
-    Ok(data)
-}
 
 /// Image written in its address, after `data:`.
 pub(super) fn data_image(url: &str) -> Result<Found, &'static str> {
@@ -391,9 +364,11 @@ pub(super) fn check_content(data: &Bytes) -> Result<remote::Checked, &'static st
             })
         }
         Some(ImageFormat::Vector(VectorFormat::Svg)) => {
+            check::vector(VectorFormat::Svg, data).map_err(check::Problem::message)?;
             let svg = std::str::from_utf8(data).map_err(|_| UNREADABLE)?;
             // It has no folder: it cannot show any file.
-            if !is_self_contained(svg) {
+            let links = check::addresses(data, check::LINKS);
+            if links.iter().any(|address| check::is_file(address)) {
                 return Err(UNREADABLE);
             }
             // Nor can it use the access of a document.
@@ -408,60 +383,8 @@ pub(super) fn check_content(data: &Bytes) -> Result<remote::Checked, &'static st
     }
 }
 
-/// Whether an SVG only shows what it holds. A link that a reader can click is
-/// not a file that it shows.
-fn is_self_contained(svg: &str) -> bool {
-    // Entities can hide an address, or make a small file huge.
-    if svg.contains("<!ENTITY") {
-        return false;
-    }
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
-    let Ok(document) = roxmltree::Document::parse_with_options(svg, options) else {
-        return false;
-    };
-    let shows_file = |node: roxmltree::Node| {
-        matches!(node.tag_name().name(), "image" | "feImage" | "use")
-            && node
-                .attributes()
-                .filter(|attribute| attribute.name() == "href")
-                .map(|attribute| attribute.value().trim_start())
-                .any(|to| !to.starts_with('#') && strip_scheme(to, "data:").is_none())
-    };
-    !document.descendants().any(shows_file)
-}
-
 pub(super) const BASE64: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Decodes Base64. Spaces are accepted, the final `=` can be missing.
-pub(super) fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut bits, mut count) = (0u32, 0);
-    let text = text.trim_ascii_end();
-    let text = text.strip_suffix(b"=").unwrap_or(text);
-    let text = text.strip_suffix(b"=").unwrap_or(text);
-    for byte in text.iter().filter(|b| !b.is_ascii_whitespace()) {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = bits << 6 | u32::from(value);
-        count += 6;
-        if count >= 8 {
-            count -= 8;
-            out.push((bits >> count) as u8);
-            bits &= (1 << count) - 1;
-        }
-    }
-    Some(out)
-}
 
 pub(super) fn encode_base64(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -539,6 +462,7 @@ pub(super) fn load_image(source: &str, path: &Path, access: &Access) -> Result<(
         ImageFormat::Raster(_) => false,
         // A PDF can only be read by a compilation.
         ImageFormat::Vector(VectorFormat::Pdf) => {
+            check::vector(VectorFormat::Pdf, &data).map_err(check::Problem::message)?;
             let image = format!("#image({})", typst_source());
             compile::compile_doc(&image, access, &Template::default()).is_ok()
         }
@@ -557,74 +481,26 @@ fn check_svg(
     folder: Option<&Path>,
     access: &Access,
 ) -> Result<(), &'static str> {
-    let text = inflate(data)?;
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
-    let text = std::str::from_utf8(&text).map_err(|_| UNREADABLE)?;
-    let document =
-        roxmltree::Document::parse_with_options(text, options).map_err(|_| UNREADABLE)?;
-    let mut shows_images = false;
-    for node in document.descendants() {
-        if !matches!(node.tag_name().name(), "image" | "feImage") {
-            continue;
-        }
-        shows_images = true;
-        for address in node.attributes().filter(|a| a.name() == "href") {
-            let address = address.value().trim_start();
-            let shown = if let Some(url) = strip_scheme(address, "data:") {
-                data_bytes(url)?
-            } else {
-                // Typst tells what is wrong with a file that cannot be read.
-                let file = address.strip_prefix("file://").unwrap_or(address);
-                let file = folder.and_then(|folder| access.resolve(&folder.join(file)).ok());
-                file.and_then(|file| disk::read(&file).ok())
-                    .unwrap_or_default()
-            };
-            // An SVG in this one can be compressed too.
-            inflate(&shown)?;
-            if is_huge(&shown) {
-                return Err(TOO_LARGE);
-            }
+    // Also those of the images that it holds.
+    check::vector(VectorFormat::Svg, data).map_err(check::Problem::message)?;
+    SvgImage::new(data.clone()).map_err(|_| UNREADABLE)?;
+    let content = check::inflate(data).map_err(check::Problem::message)?;
+    let images = check::addresses(&content, check::IMAGES);
+    for address in images.iter().filter(|address| check::is_file(address)) {
+        // Typst tells what is wrong with a file that cannot be read.
+        let file = address.strip_prefix("file://").unwrap_or(address);
+        let file = folder.and_then(|folder| access.resolve(&folder.join(file)).ok());
+        let shown = file.and_then(|file| disk::read(&file).ok());
+        if shown.is_some_and(|shown| check::is_huge(&shown)) {
+            return Err(TOO_LARGE);
         }
     }
-    drop(document);
-    SvgImage::new(data.clone()).map_err(|_| UNREADABLE)?;
     // The files that it links to are only read by a compilation, and the images
     // that it shows are only decoded when the PDF is written.
-    if shows_images && !compile::can_export(&format!("#image({})", source()), access) {
+    if !images.is_empty() && !compile::can_export(&format!("#image({})", source()), access) {
         return Err(UNREADABLE);
     }
     Ok(())
-}
-
-/// Content of an SVG that can be compressed. A few bytes can hold gigabytes.
-fn inflate(data: &[u8]) -> Result<Cow<'_, [u8]>, &'static str> {
-    const MAX: usize = 50 << 20;
-
-    if !data.starts_with(&[0x1f, 0x8b]) {
-        return Ok(data.into());
-    }
-    let mut content = Vec::new();
-    flate2::read::GzDecoder::new(data)
-        .take(MAX as u64 + 1)
-        .read_to_end(&mut content)
-        .map_err(|_| UNREADABLE)?;
-    if content.len() > MAX {
-        return Err(TOO_LARGE);
-    }
-    Ok(content.into())
-}
-
-/// Whether an image of the disk takes gigabytes once decoded: a few bytes can say
-/// so. The author can need a larger one than those that come from elsewhere.
-fn is_huge(data: &[u8]) -> bool {
-    const MAX_PIXELS: u64 = 16_384 * 16_384;
-
-    let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format();
-    let size = reader.ok().and_then(|reader| reader.into_dimensions().ok());
-    size.is_some_and(|(width, height)| u64::from(width) * u64::from(height) > MAX_PIXELS)
 }
 
 /// An image that exists or not, but that the document has no right to read.

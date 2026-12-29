@@ -211,7 +211,7 @@ fn decode(data: Vec<u8>) -> Option<String> {
 /// False when the attributes would take the XML parser too much time or memory:
 /// it compares those of an element with each other, and copies the namespaces
 /// of an element to those inside that declare their own.
-pub(super) fn is_reasonable(xml: &str) -> bool {
+pub(crate) fn is_reasonable(xml: &str) -> bool {
     // Spaces can follow the sign.
     let is_quoted = |value: &&str| value.trim_start().starts_with(['"', '\'']);
     let attributes = |tag: &str| tag.split('=').skip(1).filter(is_quoted).count();
@@ -232,7 +232,7 @@ pub(super) fn is_reasonable(xml: &str) -> bool {
 }
 
 /// Compares the depth of a tree with a limit, without recursion.
-pub(super) fn is_deeper(doc: &Document, limit: usize) -> bool {
+fn is_deeper(doc: &Document, limit: usize) -> bool {
     let mut depth = 0;
     let mut node = doc.root();
     loop {

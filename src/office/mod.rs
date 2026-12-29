@@ -24,6 +24,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
+pub(crate) use package::is_reasonable;
 use package::Package;
 
 /// Creates the template folder `dir` from an office document. Returns the
