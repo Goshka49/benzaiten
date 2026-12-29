@@ -357,13 +357,24 @@ input[type="checkbox"] {
   color: var(--focus);
 }
 
+.foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 42px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.foot button {
+  color: var(--text);
+}
+
 .version {
   flex: none;
-  height: 28px;
-  color: var(--muted);
+  margin-left: auto;
+  padding-left: 16px;
   font-size: 11px;
-  line-height: 28px;
-  text-align: right;
 }
 
 /* --- With a document --- */

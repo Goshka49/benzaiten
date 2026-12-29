@@ -4,7 +4,8 @@
 #   scripts/build-app.sh                      this system (macOS: both processors)
 #   scripts/build-app.sh <target> [...]       only these Rust targets
 #
-# Result: dist/md2pdf-app-<version>-<platform>.<dmg|exe|deb|rpm>. Needs a Rust
+# Result: dist/md2pdf-app-<version>-<platform>.<dmg|exe|deb|rpm>. Each one also
+# holds the md2pdf command, built here for the same system. Needs a Rust
 # toolchain, curl, and the packages of docs/installation.md on Linux. The command
 # line of Tauri is downloaded to target/release-tools, at a fixed version with a
 # fixed checksum.
@@ -143,15 +144,47 @@ assets_notice=$(find "$cargo_home/registry/src" -mindepth 3 -maxdepth 3 \
   -path "*/typst-assets-$assets_version/NOTICE" | head -n 1)
 [ -n "$assets_notice" ] || die "NOTICE of typst-assets $assets_version not found"
 cp "$assets_notice" "$tools/LICENSE-typst-assets.txt"
-cat >"$tools/tauri.release.json" <<EOF
+
+# The same for the command as for the application (minimumSystemVersion).
+export MACOSX_DEPLOYMENT_TARGET=11.0
+
+# build_command <target>: builds the md2pdf command, and writes the settings that
+# add it to the installers.
+#
+# On Linux and macOS, it goes next to the program: /usr/bin, and Contents/MacOS
+# where it is signed. On Windows, it has a folder of its own, which is the one added
+# to PATH: the uninstaller must not be a command of the terminal.
+build_command() {
+  local target=$1 place
+  local release_dir=$target_dir/$target/release
+  case "$target" in
+    *windows*)
+      # The runtime of Visual C++ is not on every Windows.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
+        cargo build --release --locked --target "$target" --bin md2pdf
+      cp "$release_dir/md2pdf.exe" "$tools/md2pdf.exe"
+      place=",
+      \"$(native_path "$tools/md2pdf.exe")\": \"bin/md2pdf.exe\"
+    }"
+      ;;
+    *)
+      cargo build --release --locked --target "$target" --bin md2pdf
+      # Tauri looks for the name of the target, and removes it.
+      cp "$release_dir/md2pdf" "$tools/md2pdf-$target"
+      place="
+    },
+    \"externalBin\": [\"$tools/md2pdf\"]"
+      ;;
+  esac
+  cat >"$tools/tauri.release.json" <<EOF
 {
   "bundle": {
     "resources": {
-      "$(native_path "$tools/LICENSE-typst-assets.txt")": "licenses/LICENSE-typst-assets.txt"
-    }
+      "$(native_path "$tools/LICENSE-typst-assets.txt")": "licenses/LICENSE-typst-assets.txt"$place
   }
 }
 EOF
+}
 
 mkdir -p dist
 for target in "${targets[@]}"; do
@@ -160,6 +193,7 @@ for target in "${targets[@]}"; do
   echo "==> Building $name"
   # An installer of an earlier version would be taken for the new one.
   rm -rf "$bundle_dir"
+  build_command "$target"
   (cd app && "$tauri_dir/cargo-tauri" build --target "$target" \
     --bundles "$(IFS=, && echo "${bundles[*]}")" \
     --config "$(native_path "$tools/tauri.release.json")" -- --locked)

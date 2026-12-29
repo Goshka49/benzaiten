@@ -11,6 +11,8 @@ use std::path::PathBuf;
 
 use commands::Session;
 use md2pdf_app::engine;
+#[cfg(windows)]
+use md2pdf_app::path_variable;
 use md2pdf_app::worker::{Program, Worker};
 use serde_json::json;
 use tauri::{DragDropEvent, Emitter, Manager, UriSchemeResponder, WindowEvent};
@@ -25,6 +27,15 @@ fn main() {
     }
     if first.as_ref().is_some_and(|arg| arg == engine::ARGUMENT) {
         engine::run(args.next().as_ref().and_then(|version| version.to_str()));
+    }
+    // The installer of Windows gives these two.
+    #[cfg(windows)]
+    if let Some(change) = first.as_ref().and_then(|arg| path_change(arg)) {
+        if let Err(err) = change() {
+            eprintln!("error: {err:#}");
+            std::process::exit(1);
+        }
+        return;
     }
     // The macOS of the past gave options of its own.
     let file = first
@@ -64,6 +75,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::start,
+            commands::command_state,
+            commands::install_command,
             commands::templates,
             commands::pick_document,
             commands::pick_template,
@@ -80,5 +93,17 @@ fn main() {
     if let Err(err) = app {
         eprintln!("error: {err}");
         std::process::exit(1);
+    }
+}
+
+/// What to do with the `PATH` of the user, when the first argument asks for it.
+#[cfg(windows)]
+fn path_change(argument: &std::ffi::OsStr) -> Option<fn() -> anyhow::Result<()>> {
+    if argument == path_variable::ADD {
+        Some(path_variable::install)
+    } else if argument == path_variable::REMOVE {
+        Some(path_variable::uninstall)
+    } else {
+        None
     }
 }

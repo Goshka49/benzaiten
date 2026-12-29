@@ -189,6 +189,59 @@ pub fn show_file(path: PathBuf, session: State<Session>) -> Answer<()> {
     tauri_plugin_opener::reveal_item_in_dir(&path).map_err(failure)
 }
 
+/// The command for the terminal, on macOS. Elsewhere, the installer adds it.
+#[cfg(target_os = "macos")]
+mod terminal {
+    use super::{failure, Answer};
+    use md2pdf_app::command_link as link;
+    pub use md2pdf_app::command_link::State;
+    use std::path::{Path, PathBuf};
+
+    fn command() -> Option<PathBuf> {
+        link::bundled(&std::env::current_exe().ok()?)
+    }
+
+    pub fn state() -> Answer<Option<State>> {
+        command()
+            .map(|command| link::state(Path::new(link::LINK), &command).map_err(failure))
+            .transpose()
+    }
+
+    pub fn install(prompt: &str, replace: bool) -> Answer<bool> {
+        let command = command().ok_or("this copy of md2pdf does not hold the command")?;
+        let ask = |command: &Path, place: &Path| link::with_password(prompt, command, place);
+        link::install(Path::new(link::LINK), &command, replace, ask).map_err(failure)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod terminal {
+    use super::Answer;
+
+    pub type State = ();
+
+    pub fn state() -> Answer<Option<State>> {
+        Ok(None)
+    }
+
+    pub fn install(_: &str, _: bool) -> Answer<bool> {
+        Err("the installer of md2pdf adds the command on this system".to_string())
+    }
+}
+
+/// `null` when there is no command to install from here.
+#[tauri::command(async)]
+pub fn command_state() -> Answer<Option<terminal::State>> {
+    terminal::state()
+}
+
+/// `false` when the user closed the password dialog. `replace` allows to replace
+/// a command that was installed in another way.
+#[tauri::command(async)]
+pub fn install_command(prompt: String, replace: bool) -> Answer<bool> {
+    terminal::install(&prompt, replace)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,10 @@
 //! The conversion of a document for a window, in a process of its own. Nothing here
 //! needs a screen.
 
+#[cfg(unix)]
+pub mod command_link;
 pub mod engine;
+pub mod path_variable;
 pub mod protocol;
 pub mod worker;
 
