@@ -1,7 +1,7 @@
 # md2pdf
 
-**Markdown to PDF** converter in Rust, with an embedded Typst engine: a single
-binary, with no LaTeX and no browser to install.
+**Markdown to PDF** converter in Rust, with an embedded Typst engine: a desktop
+application or a command in a single file, with no LaTeX and no browser to install.
 
 - **No header required**: the title is the one of the document. A YAML header
   adds the author, confidentiality, revisions, and so on, and an `md2pdf.yaml`
@@ -27,8 +27,19 @@ binary, with no LaTeX and no browser to install.
 
 ## Installation
 
-There are two programs, which give the same PDF: a [desktop application](#desktop-application)
-and the `md2pdf` command.
+### Which one to install
+
+There are two programs, with the same engine and the same PDF:
+
+| | [Desktop application](#desktop-application) | [Command](#command) |
+| --- | --- | --- |
+| Files | `md2pdf-app-*`: an installer | `md2pdf-*`: an archive with one program |
+| For | Writing a document and seeing its pages | Several files, scripts, CI, servers |
+| Only there | Preview, export with a click | `--merge`, `--watch`, `--new-template`, all the options |
+
+The application does not include the command. Both can be installed together, and they
+share your templates and settings. See the [full
+comparison](docs/installation.md#application-or-command).
 
 ### Desktop application
 
@@ -162,15 +173,15 @@ Full example: [`examples/report.md`](examples/report.md).
 Exit codes: `0` success, `1` error (missing file, failed compilation, output not
 writable), `2` invalid arguments. A missing image gives a warning and a visible
 placeholder, without failing, unless `--strict` is set. Messages give the line of the
-Markdown: `report.md:12: missing image: view.png`. After an error, a PDF that was
-already there stays as it was.
+Markdown: `report.md:12: missing image: view.png`. After an error, even a full disk, a
+PDF that was already there stays as it was.
 
 ### Several files
 
 `-o` is then a folder: an existing one, or a name that ends with `/`, which is
 created. A file that fails does not stop the others, and the exit code is `1`. Nothing
 is written if two files would give the same PDF, or if a PDF would replace one of the
-files to convert.
+files to convert or a file that is not a PDF.
 
 ### Standard input and output
 
@@ -183,8 +194,8 @@ the standard output too. In Windows PowerShell, which can change the data sent t
 
 | Guide | Content |
 | --- | --- |
-| [Installation](docs/installation.md) | Blocked first run, Nix, source, shell completion. |
-| [Desktop application](docs/app.md) | Install, first launch, preview, export. |
+| [Installation](docs/installation.md) | Application or command, blocked first run, checksums, update, Nix, source, shell completion. |
+| [Desktop application](docs/app.md) | Install, first launch, options, preview, export. |
 | [Markdown](docs/markdown.md) | Supported Markdown, images, tables, links, layout markers. |
 | [Formulas](docs/math.md) | LaTeX formulas, numbers, look. |
 | [Diagrams](docs/diagrams.md) | Mermaid diagrams, themes, size. |
