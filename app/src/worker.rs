@@ -119,20 +119,28 @@ impl Message {
         Self {
             level,
             text: printable(text),
-            fix: fix.filter(|fix| !fix.is_wide()).map(Fix::from),
+            fix: fix.and_then(md2pdf::Fix::for_click).and_then(Fix::from),
         }
     }
 }
 
-impl From<&md2pdf::Fix> for Fix {
-    fn from(fix: &md2pdf::Fix) -> Self {
-        match fix {
+impl Fix {
+    /// `None` for a folder whose name cannot be shown as it is.
+    fn from(fix: md2pdf::Fix) -> Option<Self> {
+        Some(match fix {
             md2pdf::Fix::Allow(folder) => Self::Allow {
-                folder: folder.display().to_string(),
+                folder: short(folder.to_str()?).to_string(),
             },
             md2pdf::Fix::RemoteImages => Self::RemoteImages,
-        }
+        })
     }
+}
+
+/// Windows gives the real path of a disk in its long form, `\\?\C:\a`.
+fn short(path: &str) -> &str {
+    path.strip_prefix(r"\\?\")
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(path)
 }
 
 /// Pages to show, with their version.
@@ -579,13 +587,8 @@ mod tests {
         assert_eq!(messages.len(), 3, "{event:?}");
         for message in messages {
             assert!(!message.text.contains('\n'), "{event:?}");
-            match &message.fix {
-                Some(Fix::Allow { folder }) => assert!(folder.contains("img"), "{event:?}"),
-                fix => assert!(
-                    fix.is_none() && message.text.contains("missing"),
-                    "{event:?}"
-                ),
-            }
+            // These folders do not exist: there is nothing to allow.
+            assert!(message.fix.is_none(), "{event:?}");
         }
         // Nor a whole disk, in one click.
         fs::write(bench.path("docs/a.md"), "![x](/logo.png)\n").unwrap();
@@ -595,17 +598,34 @@ mod tests {
             message.fix.is_none() && !message.text.contains("--"),
             "{event:?}"
         );
-        // Nor through an error.
-        let text = format!(
-            "---\ntemplate: \"../house {}\"\n---\nA\n",
-            fake.replace('"', "'")
-        );
+        // Nor the text that hides the folder, in an error.
+        fs::create_dir(bench.path("house")).unwrap();
+        fs::write(bench.path("house/template.yaml"), "").unwrap();
+        let text = "---\ntemplate: \"../x\\n\\n/../house\"\n---\nA\n";
         fs::write(bench.path("docs/a.md"), text).unwrap();
         let event = bench.done();
-        let Some(Fix::Allow { folder }) = &self::messages(&event)[0].fix else {
-            panic!("{event:?}");
+        let message = &self::messages(&event)[0];
+        assert!(!message.text.contains('\n'), "{event:?}");
+        assert!(matches!(message.fix, Some(Fix::Allow { .. })), "{event:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fix_gives_the_real_folder_behind_a_link() {
+        let text = "![x](images/x.svg)\n\n![y](disk/etc/x.svg)\n\n![z](disk/x.svg)\n";
+        let bench = Bench::new(&[("docs/a.md", text), ("private/x.svg", "")]);
+        let link = |to: &Path, name: &str| std::os::unix::fs::symlink(to, bench.path(name));
+        link(&bench.path("private"), "docs/images").unwrap();
+        link(Path::new("/"), "docs/disk").unwrap();
+        bench.worker.preview(bench.request("docs/a.md"));
+        let event = bench.done();
+        let fixes: Vec<_> = messages(&event).iter().map(|m| m.fix.clone()).collect();
+        let real = |path: &Path| {
+            let folder = path.canonicalize().unwrap().display().to_string();
+            Some(Fix::Allow { folder })
         };
-        assert_ne!(folder, "/");
+        let private = real(&bench.path("private"));
+        assert_eq!(fixes, [private, real(Path::new("/etc")), None]);
     }
 
     #[test]
@@ -614,11 +634,13 @@ mod tests {
             id: 1,
             version: 2,
             step: Step::Failed {
-                messages: vec![Message::fixed(
-                    Level::Error,
-                    "no: to accept it, add --allow \"/a \"b\"\"",
-                    Some(&md2pdf::Fix::Allow("/a \"b\"".into())),
-                )],
+                messages: vec![Message {
+                    level: Level::Error,
+                    text: "no".to_string(),
+                    fix: Some(Fix::Allow {
+                        folder: "/a \"b\"".to_string(),
+                    }),
+                }],
             },
         };
         let request = r#"{"path":"a","template":null,"lang":null,"toc":true,
