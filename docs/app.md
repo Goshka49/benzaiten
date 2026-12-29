@@ -42,9 +42,10 @@ Download the installer for your computer from the
   sudo dnf install ./md2pdf-app-<version>-linux-x86_64.rpm    # Fedora
   ```
 
-The application does not install the `md2pdf` command, and does not need it. Both can
-be on the same computer: see [what each one
-does](installation.md#application-or-command).
+The `md2pdf` command comes with the application, for [what it does
+better](installation.md#application-or-command). It is ready in a new terminal on Windows
+and Linux. On macOS, choose "Install the md2pdf command" at the bottom of the first
+screen: see [all the details](installation.md#the-command-of-the-application).
 
 ## First launch
 

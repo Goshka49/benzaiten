@@ -58,6 +58,8 @@ Commands (`invoke`). A failed command rejects with a text to show.
 | `preview({ request })` | `id` of the conversion, which then runs in the background |
 | `close_document()` | nothing: stops watching |
 | `export_pdf({ path })` | nothing: the PDF of the current request is written |
+| `command_state()` | on macOS, `installed`, `missing` or `other` for the link to the command; `null` elsewhere |
+| `install_command({ prompt, replace })` | `true`, or `false` when the password dialog is closed |
 | `open_file({ path })`, `show_file({ path })` | nothing: only for a PDF that was exported in this session |
 
 `request`: `{ path, template, lang, toc, standards, remoteImages, allow }`. `template` is

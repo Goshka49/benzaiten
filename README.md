@@ -33,12 +33,13 @@ There are two programs, with the same engine and the same PDF:
 
 | | [Desktop application](#desktop-application) | [Command](#command) |
 | --- | --- | --- |
-| Files | `md2pdf-app-*`: an installer | `md2pdf-*`: an archive with one program |
+| Files | `md2pdf-app-*`: an installer, which also holds the command | `md2pdf-*`: an archive with one program |
 | For | Writing a document and seeing its pages | Several files, scripts, CI, servers |
 | Only there | Preview, export with a click | `--merge`, `--watch`, `--new-template`, all the options |
 
-The application does not include the command. Both can be installed together, and they
-share your templates and settings. See the [full
+On your own computer, take the application: it [comes with the
+command](docs/installation.md#the-command-of-the-application). The archive is for the
+command alone. Both share your templates and settings. See the [full
 comparison](docs/installation.md#application-or-command).
 
 ### Desktop application
@@ -57,10 +58,13 @@ Download the installer from the
 The [guide of the application](docs/app.md) shows how to install and use it. Windows and
 macOS ask you to confirm the [first launch](docs/app.md#first-launch).
 
+The `md2pdf` command is then ready in a new terminal on Windows and Linux. On macOS,
+choose "Install the md2pdf command" on the first screen of the application.
+
 ### Command
 
-Download the archive for your computer from the
-[releases page](https://github.com/Goshka49/md2pdf/releases):
+For the command without the application, on a server for example, download the archive for
+your computer from the [releases page](https://github.com/Goshka49/md2pdf/releases):
 
 | Computer | Archive |
 | --- | --- |
