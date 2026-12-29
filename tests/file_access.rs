@@ -473,5 +473,13 @@ fn the_links_of_a_template_do_not_leave_its_folder() {
     link("docs/brand/fonts", "docs/brand/more/back");
     home.accepts(md, &[]);
     link("other", "docs/brand/more/out");
-    refused(md, &[]);
+    // What holds this folder is the personal one: the message does not propose it.
+    let out = home.run(md, &[]);
+    assert!(
+        !out.ok && out.err.contains("outside the folder"),
+        "{}",
+        out.err
+    );
+    assert!(!out.err.contains("--allow"), "{}", out.err);
+    home.accepts(md, &["--allow", "other"]);
 }

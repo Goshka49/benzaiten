@@ -232,9 +232,10 @@ fn shared_settings_are_not_read_through_a_link() {
     let docs = dir.path().join("docs");
     std::fs::create_dir(&docs).unwrap();
     let secret = format!("password: {SECRET}\n");
-    std::fs::write(dir.path().join("secret.yaml"), secret).unwrap();
+    std::fs::create_dir(dir.path().join("other")).unwrap();
+    std::fs::write(dir.path().join("other/secret.yaml"), secret).unwrap();
     let link = docs.join("md2pdf.yaml");
-    std::os::unix::fs::symlink("../secret.yaml", &link).unwrap();
+    std::os::unix::fs::symlink("../other/secret.yaml", &link).unwrap();
     std::fs::create_dir(docs.join("in")).unwrap();
     for input in ["docs/doc.md", "docs/in/doc.md"] {
         std::fs::write(
@@ -247,7 +248,7 @@ fn shared_settings_are_not_read_through_a_link() {
         assert!(!out.status.success(), "{messages}");
         assert!(messages.contains("--allow"), "{messages}");
         assert!(!messages.contains(SECRET), "{messages}");
-        let out = md2pdf(dir.path(), &[input, "--allow", "."]);
+        let out = md2pdf(dir.path(), &[input, "--allow", "other"]);
         assert!(out.status.success(), "{out:?}");
     }
     // A link that stays in the folder.
