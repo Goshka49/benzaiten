@@ -1,9 +1,8 @@
 //! Images of the pages, for the addresses in `page:` that the interface shows.
 
+use md2pdf_app::worker::Worker;
 use percent_encoding::percent_decode_str;
 use tauri::http::{header, Response, StatusCode};
-
-use crate::worker::Worker;
 
 /// Widest image, for a page that is zoomed in on a very dense screen.
 const MAX_WIDTH: u32 = 4000;

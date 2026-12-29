@@ -563,6 +563,11 @@ input[type="checkbox"] {
   color: var(--error);
 }
 
+.cancel {
+  flex: none;
+  margin-right: 8px;
+}
+
 .zoom {
   display: flex;
   flex: none;
@@ -614,6 +619,10 @@ input[type="checkbox"] {
   position: relative;
   flex: 1;
   min-height: 0;
+}
+
+.stage:focus {
+  outline: none;
 }
 
 .scroller {
@@ -697,6 +706,10 @@ input[type="checkbox"] {
 .failure h2 {
   font-size: 15px;
   font-weight: 600;
+}
+
+.failure button {
+  margin-top: 14px;
 }
 
 .failure p {

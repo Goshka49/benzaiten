@@ -113,7 +113,10 @@ The engine is a library. The command line and the desktop application both use i
 
 Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
 
-- `app/src/worker.rs`: the thread that converts and watches the files.
+- `app/src/worker.rs`: starts the engine in a process of its own, gives it the orders and
+  stops it.
+- `app/src/engine.rs`: this process, which converts and watches the files.
+- `app/src/protocol.rs`: messages between the two, and to the interface.
 - `app/src/pages.rs`: pages of the preview, as images.
 - `app/src/commands.rs`: commands that the interface can call.
 - `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that

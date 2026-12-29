@@ -12,6 +12,8 @@ export const title = t("convert.title");
 
 // Below this time, a sign of work is only a flash.
 const PATIENCE = 200;
+// The same for the button that stops it.
+const LONG = 1000;
 
 let leave = null;
 
@@ -37,6 +39,7 @@ export function mount(root, context) {
   // Steps that arrive before the id that they belong to.
   let early = [];
   let slow = 0;
+  let long = 0;
 
   // PDF written last, and whether the document changed since.
   let exported = null;
@@ -108,18 +111,30 @@ export function mount(root, context) {
   const spoken = h("p", { class: "spoken", role: "status" });
   const alarm = h("p", { class: "spoken", role: "alert" });
   const working = h("div", { class: "working", hidden: true });
+  const cancelButton = button({
+    text: t("cancel"),
+    class: "small cancel",
+    title: t("cancelTitle"),
+    onclick: cancel,
+  });
   const placeholder = h(
     "div",
     { class: "placeholder" },
     h("div", { class: "sheet" }, h("p", { text: t("preparing") })),
   );
+  const failureTitle = h("h2");
+  const failureText = h("p");
+  const againButton = button({ text: t("again"), onclick: runAgain });
   const failure = h(
     "div",
     { class: "failure" },
     icon("document"),
-    h("h2", { text: t("failed") }),
-    h("p", { text: t("failed.about") }),
+    failureTitle,
+    failureText,
+    againButton,
   );
+  // It has the focus when the button that had it goes away.
+  const stage = h("div", { class: "stage", tabIndex: -1 }, view.scroller, placeholder, failure);
   const noticeText = h("span", { class: "grow" });
   const notice = h(
     "div",
@@ -130,10 +145,10 @@ export function mount(root, context) {
   const area = h(
     "main",
     { class: "area" },
-    h("div", { class: "toolbar" }, view.counter, status, view.zoomBar),
+    h("div", { class: "toolbar" }, view.counter, status, cancelButton, view.zoomBar),
     working,
     notice,
-    h("div", { class: "stage" }, view.scroller, placeholder, failure),
+    stage,
     messages.element,
     spoken,
     alarm,
@@ -178,6 +193,7 @@ export function mount(root, context) {
       view.clear();
       hasPages = false;
       exported = null;
+      setState("");
       showResult();
     }
     const first = !file;
@@ -255,7 +271,7 @@ export function mount(root, context) {
     } catch (error) {
       if (mine !== sequence) return;
       pending = false;
-      fail([{ level: "error", text: String(error), fix: null }]);
+      fail([{ level: "error", text: String(error), fix: null }], true);
       return;
     }
     pending = false;
@@ -272,6 +288,10 @@ export function mount(root, context) {
     if (conversion === null || step.id !== conversion) return;
     if (version !== null && step.version < version) return;
     version = step.version;
+    if (step.lost) {
+      view.clear();
+      hasPages = false;
+    }
     if (step.state !== "working" && exported && exported.path && exported.version !== version) {
       exported.old = true;
       showResult();
@@ -286,11 +306,35 @@ export function mount(root, context) {
       setText(alarm, "");
       setText(spoken, t("pageCount", { n: step.pages.length }));
     } else if (step.state === "failed") {
-      fail(step.messages);
+      fail(step.messages, step.lost);
+    } else if (step.state === "cancelled") {
+      const focused = document.activeElement === cancelButton;
+      setState("cancelled");
+      messages.show([]);
+      setText(alarm, "");
+      setText(spoken, t("cancelled"));
+      if (focused) againButton.focus();
     }
   }
 
-  function fail(list) {
+  /** The end comes back as a step, unless the conversion has just ended. */
+  async function cancel() {
+    const mine = sequence;
+    // The request has to reach Rust before.
+    await sent;
+    if (mine !== sequence || state !== "working") return;
+    backend.cancel().catch((error) => tell(String(error)));
+  }
+
+  function runAgain() {
+    refresh();
+    stage.focus({ preventScroll: true });
+  }
+
+  /** `stopped`: the file is no longer watched. */
+  function fail(list, stopped) {
+    setText(failureText, t(stopped ? "failed.stopped" : "failed.about"));
+    againButton.hidden = !stopped;
     setState("failed");
     messages.show(list);
     const first = list.find((message) => message.level === "error");
@@ -298,15 +342,35 @@ export function mount(root, context) {
   }
 
   function setState(value) {
+    // The time counts from the start, not from each step.
+    if (value !== "working") {
+      clearTimeout(long);
+      long = 0;
+      showCancel(false);
+    } else if (!long) {
+      long = setTimeout(showCancel, LONG, true);
+    }
     state = value;
     clearTimeout(slow);
     if (value === "working" && hasPages) slow = setTimeout(showProgress, PATIENCE);
     else showProgress();
     placeholder.hidden = hasPages || value !== "working";
-    failure.hidden = hasPages || value !== "failed";
+    failure.hidden = hasPages || (value !== "failed" && value !== "cancelled");
+    if (value === "failed") setText(failureTitle, t("failed"));
+    if (value === "cancelled") {
+      setText(failureTitle, t("cancelled"));
+      setText(failureText, t("cancelled.about"));
+      againButton.hidden = false;
+    }
     view.scroller.hidden = !hasPages;
     view.zoomBar.hidden = !hasPages;
     showExport();
+  }
+
+  function showCancel(visible) {
+    // The keyboard does not lose its place.
+    if (!visible && document.activeElement === cancelButton) stage.focus({ preventScroll: true });
+    cancelButton.hidden = !visible;
   }
 
   function showProgress() {
@@ -406,6 +470,7 @@ export function mount(root, context) {
     window.removeEventListener("focus", loadTemplates);
     listening.forEach((one) => one.then((stop) => stop()));
     clearTimeout(slow);
+    clearTimeout(long);
     forget();
     view.destroy();
   };

@@ -64,7 +64,13 @@ const EN = {
   updating: "Updating…",
   outdated: "Not up to date",
   "outdated.about": "The last change could not be converted: these pages are the previous ones.",
+  cancel: "Cancel",
+  cancelTitle: "Stop the conversion",
+  cancelled: "Conversion cancelled",
+  "cancelled.about": "The preview no longer follows the file. Changing an option also starts it again.",
+  again: "Convert again",
   failed: "No preview",
+  "failed.stopped": "See the message below. The preview no longer follows the file.",
   "failed.about": "See the messages below. The preview starts again when the file changes.",
   zoom: "Zoom",
   zoomOut: "Zoom out",
@@ -149,7 +155,14 @@ const FR = {
   outdated: "Aperçu pas à jour",
   "outdated.about":
     "La dernière modification n’a pas pu être convertie\u00a0: ces pages sont les précédentes.",
+  cancel: "Annuler",
+  cancelTitle: "Arrêter la conversion",
+  cancelled: "Conversion annulée",
+  "cancelled.about":
+    "L’aperçu ne suit plus le fichier. Changer une option relance aussi la conversion.",
+  again: "Relancer la conversion",
   failed: "Pas d’aperçu",
+  "failed.stopped": "Consultez le message ci-dessous. L’aperçu ne suit plus le fichier.",
   "failed.about":
     "Consultez les messages ci-dessous. L’aperçu reprend dès que le fichier change.",
   zoom: "Zoom",

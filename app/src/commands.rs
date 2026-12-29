@@ -6,11 +6,11 @@ use std::sync::Mutex;
 
 use md2pdf::default_output;
 use md2pdf::template::{self, Origin};
+use md2pdf_app::protocol::Request;
+use md2pdf_app::worker::Worker;
 use serde::Serialize;
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
-
-use crate::worker::{Request, Worker};
 
 type Answer<T> = Result<T, String>;
 
@@ -149,6 +149,12 @@ pub fn preview(request: Request, worker: State<Worker>, session: State<Session>)
     worker.preview(request)
 }
 
+/// Stops the conversion under way.
+#[tauri::command(async)]
+pub fn cancel(worker: State<Worker>) {
+    worker.cancel();
+}
+
 #[tauri::command(async)]
 pub fn close_document(worker: State<Worker>, session: State<Session>) {
     let mut document = lock(&session.document);
@@ -158,7 +164,7 @@ pub fn close_document(worker: State<Worker>, session: State<Session>) {
 
 #[tauri::command(async)]
 pub fn export_pdf(path: PathBuf, worker: State<Worker>, session: State<Session>) -> Answer<()> {
-    worker.export(path.clone()).map_err(failure)?;
+    worker.export(&path).map_err(failure)?;
     lock(&session.exported).insert(path);
     Ok(())
 }
