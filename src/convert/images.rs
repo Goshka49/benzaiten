@@ -3,7 +3,7 @@
 use std::io::Read;
 
 use super::*;
-use crate::access::target;
+use crate::one_line;
 use crate::watch;
 
 impl<'e> TypstWriter<'_, 'e> {
@@ -164,18 +164,17 @@ impl<'e> TypstWriter<'_, 'e> {
     /// Visible placeholder of an image that cannot be shown, in a `block` or a
     /// `box`.
     pub(super) fn no_image(&mut self, element: &str, image: &Image, problem: Problem) {
-        let dest = short_url(&image.dest);
-        let (shown, warning) = match problem {
+        let dest = one_line(&short_url(&image.dest));
+        let (shown, warning, fix) = match problem {
             Problem::Local(problem) => {
-                let hint = if problem == OUTSIDE {
-                    let path = target(&self.opts.base_dir.join(decode(&image.dest)));
-                    let folder = path.parent().unwrap_or(&path).display();
-                    format!(" (to accept it, add --allow \"{folder}\")")
-                } else {
-                    String::new()
-                };
+                let fix = (problem == OUTSIDE)
+                    .then(|| Fix::allow(&self.opts.base_dir.join(decode(&image.dest))));
+                let hint = fix
+                    .iter()
+                    .map(|fix| format!(" ({fix})"))
+                    .collect::<String>();
                 let text = format!("{problem}: {dest}");
-                (text.clone(), format!("{text}{hint}"))
+                (text.clone(), format!("{text}{hint}"), fix)
             }
             // The reader of the PDF needs what the image says, and not what the
             // network of its author answered.
@@ -185,13 +184,17 @@ impl<'e> TypstWriter<'_, 'e> {
                     alt => alt.to_string(),
                 };
                 let warning = format!("remote image not downloaded: {dest} ({reason})");
-                (shown, warning)
+                let fix = (reason == Fix::RemoteImages.to_string()).then_some(Fix::RemoteImages);
+                (shown, warning, fix)
             }
         };
         self.out.push_str(&format!(
             "#{element}(stroke: 0.5pt, inset: 8pt)[⚠ {}]",
             escape_text(&shown)
         ));
+        if let Some(fix) = fix {
+            self.fixes.push((self.line, warning.clone(), fix));
+        }
         self.warn(warning);
     }
 }

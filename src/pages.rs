@@ -16,8 +16,8 @@ use crate::choices;
 use crate::convert::{check_image, convert, ConvertOptions};
 use crate::disk;
 use crate::escape::escape_string;
+use crate::fix::Outside;
 use crate::meta::{Metadata, Value};
-use crate::template::outside;
 use crate::{attachments, bibliography};
 
 const PAGES: [&str; 2] = ["cover", "last-page"];
@@ -68,7 +68,7 @@ impl Place {
             Origin::Trusted => Ok(full.clone()),
         };
         match found {
-            Err(Refusal::Outside) => bail!("{}", outside(&full)),
+            Err(Refusal::Outside) => Err(Outside(full).into()),
             Ok(found) if found.is_file() => Ok(found.canonicalize()?),
             _ => bail!("file not found: {}", full.display()),
         }

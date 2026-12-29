@@ -3,6 +3,7 @@
 use crate::access::{Access, Refusal};
 use crate::convert::{self, convert, convert_chapters, Chapter, ConvertOptions, ConvertResult};
 use crate::escape::{escape_string, escape_text};
+use crate::fix::{Fix, Outside};
 use crate::layout::BlockLayout;
 use crate::meta::{self, Metadata, Value};
 use crate::pages::{self, Origin, Place};
@@ -269,6 +270,8 @@ pub struct Document {
     /// Settings file of a parent folder, if one is used.
     pub config: Option<PathBuf>,
     pub warnings: Vec<String>,
+    /// Warnings that an option would solve, with their exact text.
+    pub fixes: Vec<(String, Fix)>,
 }
 
 impl Document {
@@ -292,7 +295,7 @@ fn load_config(base_dir: &Path, open: impl Fn(&Path) -> Access) -> Result<(Metad
     // any YAML file of the user.
     let folder = path.parent().unwrap_or(base_dir);
     if open(folder).resolve(&path) == Err(Refusal::Outside) {
-        bail!("{}", template::outside(&path));
+        return Err(Outside(path).into());
     }
     read_config(&path)
 }
@@ -431,21 +434,26 @@ impl Body {
 }
 
 /// Warnings of the chapters. With several ones, each has the name of its file.
-fn chapter_warnings(results: Vec<ConvertResult>, inputs: &[Input]) -> Vec<String> {
+fn chapter_warnings(
+    results: Vec<ConvertResult>,
+    inputs: &[Input],
+) -> (Vec<String>, Vec<(String, Fix)>) {
     let mut warnings = Vec::new();
+    let mut fixes = Vec::new();
     for (result, input) in results.into_iter().zip(inputs) {
-        warnings.extend(result.warnings.into_iter().map(|warning| {
-            match warning
-                .strip_prefix("line ")
-                .and_then(|w| w.split_once(": "))
-            {
-                _ if inputs.len() == 1 => warning,
-                Some((line, message)) => format!("{}:{line}: {message}", input.name()),
-                None => format!("{}: {warning}", input.name()),
-            }
-        }));
+        let named = |warning: String| match warning
+            .strip_prefix("line ")
+            .and_then(|w| w.split_once(": "))
+        {
+            _ if inputs.len() == 1 => warning,
+            Some((line, message)) => format!("{}:{line}: {message}", input.name()),
+            None => format!("{}: {warning}", input.name()),
+        };
+        warnings.extend(result.warnings.into_iter().map(named));
+        let named = |(warning, fix)| (named(warning), fix);
+        fixes.extend(result.fixes.into_iter().map(named));
     }
-    warnings
+    (warnings, fixes)
 }
 
 /// See `layout::reads_document`. The built-in templates do not, nor a template
@@ -771,7 +779,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         ));
     }
     let body = Body::new(&results, inputs, new_page);
-    let mut warnings = chapter_warnings(results, inputs);
+    let (mut warnings, fixes) = chapter_warnings(results, inputs);
     warnings.extend(meta_warnings);
     let source = build(&body.text);
     // The body ends the source, followed by a line break.
@@ -792,6 +800,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         attached,
         config: (config_dir != base_dir).then(|| config_dir.join(CONFIG_FILE)),
         warnings,
+        fixes,
     })
 }
 

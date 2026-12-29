@@ -21,6 +21,7 @@ use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{http::Uri, Agent, Proxy};
 
+use crate::fix::Fix;
 use crate::meta::{Metadata, Value};
 
 /// Settings key, read in the storage folder only.
@@ -155,7 +156,7 @@ impl Options {
     pub fn image(&self, address: &str, check: Check) -> Result<Image, String> {
         let mut url = parse(address)?;
         if self.accepted == Accepted::None && url.scheme() == "https" {
-            return Err("to accept it, add --remote-images".to_string());
+            return Err(Fix::RemoteImages.to_string());
         }
         // The server has no use for it.
         url.set_fragment(None);
