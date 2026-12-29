@@ -9,6 +9,7 @@ export const pickTemplate = () => core.invoke("pick_template");
 export const pickFolder = () => core.invoke("pick_folder");
 export const pickOutput = () => core.invoke("pick_output");
 export const preview = (request) => core.invoke("preview", { request });
+export const cancel = () => core.invoke("cancel");
 export const closeDocument = () => core.invoke("close_document");
 export const exportPdf = (path) => core.invoke("export_pdf", { path });
 export const openFile = (path) => core.invoke("open_file", { path });

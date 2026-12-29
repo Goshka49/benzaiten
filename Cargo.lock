@@ -2986,7 +2986,7 @@ dependencies = [
 
 [[package]]
 name = "md2pdf"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "biblatex",
@@ -3023,7 +3023,7 @@ dependencies = [
 
 [[package]]
 name = "md2pdf-app"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "md2pdf",

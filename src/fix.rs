@@ -158,6 +158,7 @@ mod tests {
         }
     }
 
+    #[test]
     fn a_folder_is_a_single_argument() {
         let unix = |name: &str| quoted(Path::new(name), false);
         let windows = |name: &str| quoted(Path::new(name), true);
