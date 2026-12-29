@@ -109,7 +109,9 @@ To use a shared folder, such as `../images`, allow it:
 md2pdf docs/guide.md --allow images
 ```
 
-A folder that does not exist gives a warning.
+The warning about a refused file gives the option to add, except when it would open a
+whole disk or your personal folder. A folder that does not exist gives a warning too, and
+the PDF is still made.
 
 For all your documents, list the folders in the `md2pdf.yaml` of the
 [storage folder](#storage-folder). This key is ignored anywhere else:
@@ -124,7 +126,8 @@ settings come from a parent folder, a note tells which file is used.
 
 ## Storage folder
 
-Your templates and settings are kept in the standard location of your system:
+Your templates and settings are kept in the standard location of your system. The command
+and the [desktop application](app.md) use the same folder:
 
 | System | Folder |
 | --- | --- |

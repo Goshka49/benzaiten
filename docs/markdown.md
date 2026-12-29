@@ -82,8 +82,8 @@ or time:
 
 - those of more than 268 million pixels (16,384 × 16,384);
 - a compressed SVG (`.svgz`) that holds more than 50 MB;
-- an SVG with millions of elements once those that it repeats are counted, with more
-  than 150 elements inside each other, or with very large filters;
+- an SVG with many hundreds of thousands of elements, once those that it repeats are
+  counted, with more than 150 elements inside each other, or with very large filters;
 - a PDF with more than 200,000 pages, or with a page whose content takes more than
   250 MB.
 
@@ -97,9 +97,13 @@ word is split only when the table fits neither in portrait nor in landscape. The
 text of the cells is never justified. A table with merged cells, in HTML, does not have
 this protection: only its words of 30 characters or more are split.
 
-The cells of a table with more than 500 columns are shown as paragraphs, with a warning. A
-table shows up to 60,000 cells, such as 20 columns and 3,000 rows: the PDF and a warning
-tell how many rows are left out.
+Very large tables are shown in another way, with a warning:
+
+- with more than 500 columns, the cells are shown as paragraphs;
+- so are those of a table of more than 2,000 cells with too many columns for the page,
+  about 45 in landscape on A4;
+- a table shows up to 60,000 cells, such as 20 columns and 3,000 rows. The PDF also tells
+  how many rows are left out.
 
 In the text and in code, a word that is longer than a line, such as a hash or a token,
 goes on the next line. Nothing is added there: it can be copied from the PDF as it is.
