@@ -22,10 +22,16 @@ use std::path::{Path, PathBuf};
 /// Default Typst style, entirely replaced by `--style`.
 pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 
-/// Settings shared by all documents: quotes stay straight, as in the Markdown,
-/// and a very long word of code (hash, token) can be split instead of leaving
-/// the page. A centered table (with a caption) keeps its cells aligned, and cells
-/// are never justified: in a narrow column, that only spreads the words out.
+/// Settings shared by all documents: quotes stay straight, as in the Markdown. A
+/// centered table (with a caption) keeps its cells aligned, and cells are never
+/// justified: in a narrow column, that only spreads the words out.
+///
+/// A very long word (hash, token) that does not fit on a line is split instead of
+/// leaving the page. A line can end at the gaps of `md2pdf-split`, which are too small
+/// to be seen and leave no character in the PDF: a copied word is whole.
+/// `md2pdf-fit` only splits a word if it has to. The width of a line is not known in a
+/// text, but a box knows the one that it can take. A word that is wider than any line
+/// does not need it: its last line goes on with the text.
 ///
 /// `md2pdf-table` lays out the tables of the document. Typst gives the same width
 /// to all the columns that have to wrap, even when a word does not fit and runs
@@ -34,15 +40,44 @@ pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 ///
 /// `sizes` holds the widths that a probe found (see `layout::BlockLayout`). A
 /// table is measured here without them only: Typst does it again at each pass on
-/// the document, and keeps every result.
+/// the document, and keeps every result. `sample` stands for a long table then, and
+/// `split` tells that its long words are not split yet.
 ///
 /// A pattern is read once, not for each element: it takes as much time and memory
 /// as the layout of a page.
 const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
-#let md2pdf-long-word = regex("[^\s\u{200b}]{50,}")
+#let md2pdf-long-word = regex("[^\s\u{200b}]{30,}")
 #set smartquote(enabled: false)
 #show table: set align(start)
 #show table: set par(justify: false)
+#let md2pdf-gap = h(0.0001pt)
+#let md2pdf-split(word) = {
+  let clusters = word.clusters()
+  // Typst takes minutes with the gaps of a whole file in Base64, which nobody copies.
+  if clusters.len() > 20000 { return clusters.join("\u{200b}") }
+  if clusters.len() > 2000 { clusters = clusters.chunks(8).map(part => part.join()) }
+  clusters.join(md2pdf-gap)
+}
+// Parts of a word that take a line each.
+#let md2pdf-lines(word, room) = {
+  let clusters = word.clusters()
+  let count = int(clusters.len() * (room / measure(word).width))
+  if count < 1 { return clusters.join(md2pdf-gap) }
+  let (lines, at) = ((), 0)
+  while at < clusters.len() {
+    let end = calc.min(at + count, clusters.len())
+    while end > at + 1 and measure(clusters.slice(at, end).join()).width > room { end -= 1 }
+    lines.push(clusters.slice(at, end).join())
+    at = end
+  }
+  lines.join(md2pdf-gap)
+}
+#let md2pdf-fit(word) = context {
+  let page-width = if page.flipped { page.height } else { page.width }
+  let width = measure(word).width
+  if page-width != auto and width > 0.85 * page-width { return md2pdf-split(word) }
+  box(layout(size => if width <= size.width { word } else { md2pdf-split(word) }))
+}
 #let md2pdf-column-width(cells) = measure(table(columns: 1, ..cells)).width
 #let md2pdf-min-widths(words) = words.map(md2pdf-column-width)
 #let md2pdf-limits(words, it) = {
@@ -50,52 +85,76 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
   let cells = it.children.map(c => if c.func() == table.header { c.children } else { (c,) }).join()
   let min = md2pdf-min-widths(words)
   let max = range(count).map(i => {
-    let column = cells.enumerate().filter(((n, _)) => calc.rem(n, count) == i)
-    calc.max(min.at(i), md2pdf-column-width(column.map(((_, c)) => c)))
+    let column = range(i, cells.len(), step: count).map(n => cells.at(n))
+    calc.max(min.at(i), md2pdf-column-width(column))
   })
   (min, max, md2pdf-column-width(([],)))
 }
-#let md2pdf-table(words, it, sizes: ()) = layout(size => {
+// Same width for all the columns, within the limits of each one.
+#let md2pdf-share(low, high, room) = {
+  let at(level) = low.zip(high).map(((l, h)) => calc.clamp(level.pt(), l.pt(), h.pt()) * 1pt)
+  let (a, b) = (0pt, room)
+  for _ in range(40) {
+    let level = (a + b) / 2
+    if at(level).sum() > room { b = level } else { a = level }
+  }
+  at(a)
+}
+#let md2pdf-table(words, it, sizes: (), sample: none, split: true) = layout(size => {
   let room = size.width
-  let (natural, ..limits) = if sizes != () { sizes } else { (measure(it).width,) }
+  let known = if sample == none { it } else { sample }
+  let (natural, ..limits) = if sizes != () { sizes } else { (measure(known).width,) }
   if natural <= room + 0.01pt { return it }
   let (children, ..options) = it.fields()
-  let (min, max, inset) = if limits != () { limits } else { md2pdf-limits(words, it) }
-  // Same width for all, within the limits of each column.
-  let share(low, high) = {
-    let at(level) = low.zip(high).map(((l, h)) => calc.clamp(level.pt(), l.pt(), h.pt()) * 1pt)
-    let (a, b) = (0pt, room)
-    for _ in range(40) {
-      let level = (a + b) / 2
-      if at(level).sum() > room { b = level } else { a = level }
-    }
-    at(a)
-  }
-  let split = min.sum() > room
-  let widths = if split { share(min.map(_ => 0pt), min) } else { share(min, max) }
-  show table.cell: cell => {
-    if not split or widths.at(cell.x) > min.at(cell.x) - 0.01pt { return cell }
-    let inner = widths.at(cell.x) - inset - 1em.to-absolute()
-    show md2pdf-word: word => context {
-      if measure(word).width <= inner { return word }
-      // One break per line, so that a copied word stays as clean as possible.
-      let (lines, line) = ((), "")
-      for cluster in word.text.clusters() {
-        if line != "" and measure(line + cluster).width > inner {
-          lines.push(line)
-          line = ""
-        }
-        line += cluster
+  let (min, max, inset) = if limits != () { limits } else { md2pdf-limits(words, known) }
+  if min.sum() <= room { return table(..options, columns: md2pdf-share(min, max, room), ..children) }
+  let widths = md2pdf-share(min.map(_ => 0pt), min, room)
+  if not split { return table(..options, columns: widths, ..children) }
+  let narrow = widths.zip(min).map(((width, min)) => width <= min - 0.01pt)
+  // In each cell, and not with a rule for all of them: a table inside has its own columns.
+  let split(cell, x) = {
+    if not narrow.at(x) { return cell }
+    let (body, ..place) = cell.fields()
+    table.cell(..place, {
+      show md2pdf-word: word => context {
+        let inner = widths.at(x) - inset - 1em.to-absolute()
+        if measure(word).width <= inner { word } else { md2pdf-lines(word.text, inner) }
       }
-      (..lines, line).join("\u{200b}")
-    }
-    cell
+      body
+    })
   }
-  table(..options, columns: widths, ..children)
+  let split-all(cells) = cells.enumerate().map(((n, cell)) => split(cell, calc.rem(n, words.len())))
+  let children = children.map(child => {
+    if type(child) != content or child.func() != table.header { return child }
+    let (children, ..options) = child.fields()
+    table.header(..options, ..split-all(children))
+  })
+  let header = children.filter(child => child.func() == table.header)
+  let body = children.slice(header.len())
+  table(..options, columns: widths, ..header, ..split-all(body))
 })
 #show raw: it => {
   if it.text.match(md2pdf-long-word) == none { return it }
-  show md2pdf-long-word: word => word.text.clusters().join("\u{200b}")
+  show raw.line: it => {
+    let words = it.text.matches(md2pdf-long-word)
+    if words == () { return it }
+    // Typst refuses a rule that applies more than 512 times in one text. The spaces
+    // separate the lines, and a line with more words is read here, without its colors.
+    if words.len() > 400 {
+      let at = 0
+      for word in words {
+        it.text.slice(at, word.start)
+        md2pdf-fit(word.text)
+        at = word.end
+      }
+      it.text.slice(at)
+      return
+    }
+    show md2pdf-long-word: word => md2pdf-fit(word.text)
+    h(0pt)
+    it
+    h(0pt)
+  }
   it
 }
 "#;
@@ -327,13 +386,15 @@ fn allowed_folders(
     user_config: &mut Metadata,
     user_dir: &Path,
     warnings: &mut Vec<String>,
-) -> Result<Vec<PathBuf>> {
+) -> Vec<PathBuf> {
     let mut folders = Vec::new();
     for folder in &options.allow {
-        if !folder.is_dir() {
-            bail!("--allow: folder not found: {}", folder.display());
+        // A folder of a removed disk, or that an interface remembers.
+        if folder.is_dir() {
+            folders.push(folder.clone());
+        } else {
+            warnings.push(format!("--allow: folder not found: {}", folder.display()));
         }
-        folders.push(folder.clone());
     }
     let values = match user_config.remove(ALLOW) {
         Some(Value::List(values)) => values,
@@ -349,7 +410,7 @@ fn allowed_folders(
             warnings.push(format!("{ALLOW}: folder not found: {}", folder.display()));
         }
     }
-    Ok(folders)
+    folders
 }
 
 /// Text of an input after the first one, without its header.
@@ -489,7 +550,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         .iter()
         .map(|input| Following::read(input, &mut warnings))
         .collect::<Result<Vec<_>>>()?;
-    let allowed = allowed_folders(options, &mut user_config, &user_dir, &mut warnings)?;
+    let allowed = allowed_folders(options, &mut user_config, &user_dir, &mut warnings);
     let open = |folder: &Path| {
         let mut access = Access::new(folder);
         allowed.iter().for_each(|f| access.allow_folder(f));
@@ -552,10 +613,6 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     template.allow(&allowed);
     // All that is read in the end: Typst code has no access to anything else.
     let mut access = doc_access.clone();
-    // The converter only lets each chapter read its own folder.
-    others
-        .iter()
-        .for_each(|other| access.allow_folder(&other.input.base_dir));
     let mut page_access = Access::default();
     allowed.iter().for_each(|f| page_access.allow_folder(f));
     if let Some(dir) = template.dir() {
@@ -674,6 +731,10 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         title: other.title.clone(),
     }));
     let mut results = convert_chapters(&chapters, &[]);
+    // The converter lets each chapter read its own folder. Typst code only reads the
+    // images found there: the template can come with the first file.
+    let shown_files = results.iter().flat_map(|result| &result.files);
+    shown_files.for_each(|file| access.allow_file(file));
     let opening = &results[0];
     // Without a title in the settings, or with `false`, which removes it, the one
     // taken from the text must not be lost.
@@ -704,6 +765,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
         &optional,
         &texts,
         &page_access,
+        &mut access,
         &mut meta_warnings,
     )?;
     let rules = lists::rules(&meta);

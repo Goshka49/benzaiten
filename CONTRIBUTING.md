@@ -99,6 +99,7 @@ The engine is a library. The command line and the desktop application both use i
 - `src/standards.rs`: PDF/A and PDF/UA, and messages of the PDF export.
 - `src/pdf_image.rs`: PDF images drawn again as SVG, for the PDF standards; `size.rs`
   checks their size first.
+- `src/check.rs`, `src/check/`: limits of the SVG and PDF images, before they are read.
 - `src/attachments.rs`: files attached to the PDF.
 - `src/remote.rs`: download of remote images.
 - `src/output.rs`: replacement of the PDF in one step.
@@ -113,7 +114,10 @@ The engine is a library. The command line and the desktop application both use i
 
 Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
 
-- `app/src/worker.rs`: the thread that converts and watches the files.
+- `app/src/worker.rs`: starts the engine in a process of its own, gives it the orders and
+  stops it.
+- `app/src/engine.rs`: this process, which converts and watches the files.
+- `app/src/protocol.rs`: messages between the two, and to the interface.
 - `app/src/pages.rs`: pages of the preview, as images.
 - `app/src/commands.rs`: commands that the interface can call.
 - `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that
@@ -139,8 +143,9 @@ git push origin v0.1.0
 ```
 
 `.github/workflows/release.yml` then builds the archives of the command and the
-installers of the application, runs each one on its own system and publishes them all,
-with the notes of that version in `CHANGELOG.md`. Started by hand, it does the same
+installers of the application, runs each one on its own system, and runs the tests on
+Linux, Windows and macOS. Once everything has succeeded, it publishes the files with the
+notes of that version in `CHANGELOG.md`. Started by hand, it does the same
 without publishing.
 
 To build them yourself: `scripts/build-release.sh` makes all the archives, on Linux

@@ -19,6 +19,8 @@ pub use typst_layout::PagedDocument;
 use typst_pdf::pdf;
 
 use crate::access::{Access, Refusal};
+use crate::attachments;
+use crate::check;
 use crate::disk;
 use crate::document::Document;
 use crate::source::{self, Use};
@@ -185,7 +187,18 @@ impl World for MdWorld {
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.read(id)
+        let path = id.get().vpath().get_with_slash();
+        if let Some(attached) = path.strip_prefix(attachments::ROOT) {
+            let path = VirtualPath::new(attached).map_err(|_| FileError::AccessDenied)?;
+            return self.read(RootedPath::new(VirtualRoot::Project, path).intern());
+        }
+        let data = self.read(id)?;
+        // The code of a template can show any file. The library tells what is wrong
+        // with those that are only damaged.
+        match check::file(path, &data) {
+            Ok(()) | Err(check::Problem::Broken) => Ok(data),
+            Err(problem) => Err(FileError::Other(Some(problem.message().into()))),
+        }
     }
 
     fn font(&self, index: usize) -> Option<Font> {

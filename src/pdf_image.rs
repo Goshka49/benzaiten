@@ -32,6 +32,8 @@ use typst_layout::PagedDocument;
 
 mod size;
 
+pub(crate) use size::decoded as decoded_size;
+
 /// Time to draw one page, and all those of a document.
 const ONE: Duration = Duration::from_secs(20);
 const ALL: Duration = Duration::from_secs(60);

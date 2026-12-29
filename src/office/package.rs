@@ -55,6 +55,8 @@ pub struct Package {
     parts: usize,
     bytes: u64,
     nodes: usize,
+    /// Notes about the parts that cannot be read.
+    pub(super) unread: Vec<String>,
     /// Why the file is refused, once it goes over a limit.
     pub(super) refused: Option<String>,
 }
@@ -85,6 +87,7 @@ impl Package {
             parts: 0,
             bytes: 0,
             nodes: 0,
+            unread: Vec::new(),
             refused: None,
         })
     }
@@ -101,9 +104,21 @@ impl Package {
 
     /// XML part.
     pub(super) fn text(&mut self, path: &str) -> Option<String> {
-        let data = self.read(path, MAX_XML)?;
-        let text = String::from_utf8(data).ok()?;
-        Some(text.trim_start_matches('\u{feff}').to_string())
+        self.archive.index_for_name(path)?;
+        let text = self.read(path, MAX_XML).and_then(decode);
+        if text.is_none() {
+            self.leave_out(path);
+        }
+        text
+    }
+
+    /// Notes that a part cannot be read: the user has to know what is not there.
+    pub(super) fn leave_out(&mut self, path: &str) {
+        let name = clean(path);
+        let note = format!("\"{name}\" cannot be read in the model: what it holds is left out");
+        if !self.unread.contains(&note) {
+            self.unread.push(note);
+        }
     }
 
     pub(super) fn read(&mut self, path: &str, limit: u64) -> Option<Vec<u8>> {
@@ -179,10 +194,24 @@ impl Package {
     }
 }
 
+/// Text of an XML part. Those that are not in UTF-8 are in UTF-16.
+fn decode(data: Vec<u8>) -> Option<String> {
+    let units = |read: fn([u8; 2]) -> u16| {
+        let units = data.chunks(2).map(|unit| unit.try_into().map(read));
+        String::from_utf16(&units.collect::<Result<Vec<_>, _>>().ok()?).ok()
+    };
+    let text = match data[..] {
+        [0xff, 0xfe, ..] | [b'<', 0, ..] => units(u16::from_le_bytes)?,
+        [0xfe, 0xff, ..] | [0, b'<', ..] => units(u16::from_be_bytes)?,
+        _ => String::from_utf8(data).ok()?,
+    };
+    Some(text.trim_start_matches('\u{feff}').to_string())
+}
+
 /// False when the attributes would take the XML parser too much time or memory:
 /// it compares those of an element with each other, and copies the namespaces
 /// of an element to those inside that declare their own.
-pub(super) fn is_reasonable(xml: &str) -> bool {
+pub(crate) fn is_reasonable(xml: &str) -> bool {
     // Spaces can follow the sign.
     let is_quoted = |value: &&str| value.trim_start().starts_with(['"', '\'']);
     let attributes = |tag: &str| tag.split('=').skip(1).filter(is_quoted).count();
@@ -203,7 +232,7 @@ pub(super) fn is_reasonable(xml: &str) -> bool {
 }
 
 /// Compares the depth of a tree with a limit, without recursion.
-pub(super) fn is_deeper(doc: &Document, limit: usize) -> bool {
+fn is_deeper(doc: &Document, limit: usize) -> bool {
     let mut depth = 0;
     let mut node = doc.root();
     loop {

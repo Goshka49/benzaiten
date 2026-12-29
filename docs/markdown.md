@@ -77,8 +77,15 @@ see [Files that a document can read](settings.md#files-that-a-document-can-read)
 An image can also be written in the document, as `data:image/png;base64,...` (PNG,
 JPEG, GIF, WebP or SVG, up to 20 MB).
 
-An image of more than 268 million pixels (16,384 × 16,384) is not shown, nor a
-compressed SVG (`.svgz`) that holds more than 50 MB.
+Some images are not shown, with a warning, because they would take too much memory
+or time:
+
+- those of more than 268 million pixels (16,384 × 16,384);
+- a compressed SVG (`.svgz`) that holds more than 50 MB;
+- an SVG with millions of elements once those that it repeats are counted, with more
+  than 150 elements inside each other, or with very large filters;
+- a PDF with more than 200,000 pages, or with a page whose content takes more than
+  250 MB.
 
 ## Tables
 
@@ -88,9 +95,14 @@ A table preceded by a `Table: Breakdown by lot` paragraph gets a numbered captio
 The columns of a table share the width of the page without cutting any word. A
 word is split only when the table fits neither in portrait nor in landscape. The
 text of the cells is never justified. A table with merged cells, in HTML, does not have
-this protection: a very long word can leave its column.
+this protection: only its words of 30 characters or more are split.
 
-The cells of a table with more than 500 columns are shown as paragraphs, with a warning.
+The cells of a table with more than 500 columns are shown as paragraphs, with a warning. A
+table shows up to 60,000 cells, such as 20 columns and 3,000 rows: the PDF and a warning
+tell how many rows are left out.
+
+In the text and in code, a word that is longer than a line, such as a hash or a token,
+goes on the next line. Nothing is added there: it can be copied from the PDF as it is.
 
 ## Links
 

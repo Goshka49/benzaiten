@@ -2986,7 +2986,7 @@ dependencies = [
 
 [[package]]
 name = "md2pdf"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "biblatex",
@@ -3004,6 +3004,7 @@ dependencies = [
  "pulldown-cmark",
  "roxmltree",
  "rustls",
+ "simplecss",
  "tempfile",
  "ttf-parser",
  "typst",
@@ -3014,6 +3015,7 @@ dependencies = [
  "typst-render",
  "ureq",
  "url",
+ "usvg",
  "whatlang",
  "yaml-rust2",
  "zip",
@@ -3021,7 +3023,7 @@ dependencies = [
 
 [[package]]
 name = "md2pdf-app"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "anyhow",
  "md2pdf",

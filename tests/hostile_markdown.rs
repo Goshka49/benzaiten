@@ -1016,3 +1016,152 @@ fn a_folder_can_have_the_name_of_those_of_the_program() {
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     }
 }
+
+/// The PDF text is whole, without a character that a line break would have left.
+fn assert_whole(out: &Output, words: &[&str]) {
+    assert!(!out.text.contains('\u{200b}'), "{}", out.source);
+    let text = squeeze(&out.text);
+    for word in words {
+        assert!(text.contains(word), "{word} in {text}");
+    }
+}
+
+/// Right end of the text that goes furthest, compared to the width of its page.
+fn rightmost(dir: &Path, md: &str, template: &str) -> f64 {
+    fn walk(frame: &Frame, x: f64, out: &mut f64) {
+        for (at, item) in frame.items() {
+            let x = x + at.x.to_pt();
+            match item {
+                FrameItem::Group(group) => walk(&group.frame, x + group.transform.tx.to_pt(), out),
+                FrameItem::Text(text) => *out = out.max(x + text.width().to_pt()),
+                _ => {}
+            }
+        }
+    }
+    let input = dir.join("doc.md");
+    fs::write(&input, md).unwrap();
+    let args = ["md2pdf", "-t", template, input.to_str().unwrap()];
+    let doc = prepare(&Args::parse_from(args)).unwrap();
+    let pages = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+    let ends = pages.pages().iter().map(|page| {
+        let mut end = 0.0;
+        walk(&page.frame, 0.0, &mut end);
+        end / page.frame.width().to_pt()
+    });
+    ends.fold(0.0, f64::max)
+}
+
+#[test]
+fn a_word_longer_than_a_line_stays_on_the_page() {
+    let word = "Zx9".repeat(60);
+    let tail = "a".repeat(200);
+    let cells = format!("<tr><td colspan=2>{word}</td></tr><tr><td>a</td><td>{word}</td></tr>");
+    for md in [
+        format!("Text {word} and more.\n"),
+        format!("- a\n  - b\n    1. {word}\n"),
+        format!("> {word}\n\n**{word}** and *a{word}*\n"),
+        format!("# T\n\n## Part {word}\n"),
+        format!("# {word}\n\ntext\n"),
+        format!("Note[^1]\n\n[^1]: The {word}\n"),
+        format!("[{word}](https://a.example) https://a.example/{tail}\n"),
+        format!("Code `{word}` and\n\n```\ntoken {word} end\n```\n"),
+        format!("Table: The {word}\n\n| a |\n|---|\n| {word} |\n"),
+        format!("<table>{cells}</table>\n"),
+        format!("<table><tr><td><table>{cells}</table></td></tr></table>\n"),
+    ] {
+        let words = [word.as_str()];
+        assert_whole(&render(&md), if md.contains(&word) { &words } else { &[] });
+        for template in ["default", "report"] {
+            let end = rightmost(folder().path(), &md, template);
+            assert!(end < 0.96, "{template}: {end}: {md}");
+        }
+    }
+}
+
+#[test]
+fn a_word_that_fits_on_a_line_is_not_split() {
+    let hash = "0123456789abcdef".repeat(4);
+    let md =
+        format!("Some text that comes before {hash}, `{hash}`.\n\n```\nsum {hash} file\n```\n");
+    let out = render(&md);
+    // In one piece each time.
+    assert_eq!(out.text.matches(&hash).count(), 3, "{}", out.text);
+    assert_whole(&out, &[]);
+    let word = "Donaudampfschifffahrtsgesellschaft";
+    assert!(!render(word).source.contains(&format!("(\"{word}")));
+}
+
+#[test]
+fn code_can_hold_many_long_words() {
+    let hash = "0123456789abcdef".repeat(4);
+    let lines = format!("{hash}  file.iso\n").repeat(1500);
+    let line = format!("{hash} ").repeat(700);
+    let out = render(&format!("```\n{lines}```\n\n```\n{line}\n```\n"));
+    assert_eq!(squeeze(&out.text).matches(&hash).count(), 2200);
+}
+
+#[test]
+fn a_table_in_a_split_column_keeps_its_own_columns() {
+    let word = "Zx9".repeat(60);
+    let inner = "<table><tr><td>one<td>two<td>three<td>four</table>";
+    let md = format!(
+        "<table><tr><td>{word}</td><td>{word}</td></tr><tr><td>a</td><td>{inner}</td></tr></table>"
+    );
+    assert_whole(&render(&md), &["onetwothreefour", &word]);
+}
+
+fn long_table(columns: usize, rows: usize) -> String {
+    let line = |cell: &dyn Fn(usize) -> String| {
+        let cells: Vec<String> = (0..columns).map(cell).collect();
+        format!("| {} |\n", cells.join(" | "))
+    };
+    let mut md = line(&|x| format!("h{x}")) + &line(&|_| "---".to_string());
+    for y in 0..rows {
+        md.push_str(&line(&|x| format!("identifier{y}x{x}z word")));
+    }
+    md
+}
+
+#[test]
+fn a_long_table_is_shown_whole() {
+    let start = std::time::Instant::now();
+    // In the text, and where its place is not known.
+    for quote in ["", "> "] {
+        let md: String = long_table(12, 600)
+            .lines()
+            .map(|line| format!("{quote}{line}\n"))
+            .collect();
+        let out = render(&md);
+        assert!(!out.text.contains('\u{200b}'));
+        let text = squeeze(&out.text);
+        for y in [0, 1, 299, 599] {
+            for x in 0..12 {
+                assert!(text.contains(&format!("identifier{y}x{x}zword")), "{y} {x}");
+            }
+        }
+        let end = rightmost(folder().path(), &md, "default");
+        assert!(end < 0.96, "{end}");
+    }
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_table_without_room_for_its_columns_becomes_paragraphs() {
+    let out = render(&long_table(200, 15));
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.warnings[0].contains("table too wide for the page"));
+    assert!(squeeze(&out.text).contains("identifier14x199zword"));
+}
+
+#[test]
+fn a_table_tells_what_it_does_not_show() {
+    let mut md = "| a |\n|---|\n".to_string();
+    for y in 0..60_010 {
+        md.push_str(&format!("| {y} |\n"));
+    }
+    let result = md2pdf::convert::convert(&md, &Default::default());
+    let message = "table with more than 60000 cells: its last 11 rows are not shown";
+    assert_eq!(result.warnings, [message]);
+    assert!(result.body.contains(message));
+    assert!(result.body.contains("[59998]") && !result.body.contains("[59999]"));
+}

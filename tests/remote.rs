@@ -175,7 +175,7 @@ fn the_content_is_checked() {
         ("hidden", svg(hidden).into(), "unreadable"),
         ("used", svg(used).into(), "unreadable"),
         ("entity", entity.into(), "unreadable"),
-        ("deep", deep.into(), "unreadable"),
+        ("deep", deep.into(), "too large"),
         ("cut", PNG[..40].into(), "unreadable"),
         ("page", "<html>Not found</html>".into(), "unsupported"),
         ("pdf", "%PDF-1.7\n".into(), "unsupported"),

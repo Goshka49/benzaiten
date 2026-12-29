@@ -24,6 +24,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
 
+pub(crate) use package::is_reasonable;
 use package::Package;
 
 /// Creates the template folder `dir` from an office document. Returns the
@@ -52,5 +53,7 @@ pub fn import(file: &Path, dir: &Path) -> Result<Vec<String>> {
         None => model,
     };
     let model = model.with_context(|| format!("cannot read {}", file.display()))?;
-    write::write(model, dir)
+    let mut notes = write::write(model, dir)?;
+    notes.append(&mut package.unread);
+    Ok(notes)
 }

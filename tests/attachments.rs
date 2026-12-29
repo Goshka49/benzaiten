@@ -177,3 +177,17 @@ fn some_standards_refuse_files() {
         assert!(out.ok, "{standard}: {}", out.err);
     }
 }
+
+#[test]
+fn the_limits_of_the_images_are_not_for_attached_files() {
+    let home = Home::new();
+    let deep = format!(
+        "%PDF-1.4\n1 0 obj {}{} endobj\n",
+        "[".repeat(400),
+        "]".repeat(400)
+    );
+    std::fs::write(home.path("docs/deep.pdf"), deep).unwrap();
+    let out = home.run("attachments: deep.pdf", &[]);
+    assert!(out.ok && out.has("(deep.pdf)"), "{}", out.err);
+    assert!(!out.has("@attached"));
+}

@@ -140,13 +140,11 @@ export function pageView(pageUrl) {
     timer = setTimeout(() => pages.forEach((page) => page.near && load(page)), 150);
   }
 
-  const room = () => scroller.clientWidth - 2 * MARGIN;
-
   /** Fits the ordinary pages: one in landscape does not make the others small. */
-  function fitScale() {
+  function fitScale(room) {
     const widths = pages.map((page) => page.size.width).sort((a, b) => a - b);
     const usual = widths[Math.floor(widths.length / 2)];
-    return clamp(Math.min(room() / (usual * POINT), WIDEST_FIT));
+    return clamp(Math.min(room / (usual * POINT), WIDEST_FIT));
   }
 
   /** First page that ends below the top of the screen, and what is above of it. */
@@ -174,10 +172,12 @@ export function pageView(pageUrl) {
 
   function layout() {
     if (!pages.length) return;
-    scale = zoom === null ? fitScale() : zoom;
+    // Read before the first change: after one, the browser lays out all the pages.
+    const room = scroller.clientWidth - 2 * MARGIN;
+    scale = zoom === null ? fitScale(room) : zoom;
     for (const page of pages) {
       const full = page.size.width * POINT * scale;
-      page.width = Math.round(zoom === null ? Math.min(full, Math.max(room(), 1)) : full);
+      page.width = Math.round(zoom === null ? Math.min(full, Math.max(room, 1)) : full);
       page.element.style.width = `${page.width}px`;
       page.element.style.height = `${Math.round((page.width * page.size.height) / page.size.width)}px`;
     }

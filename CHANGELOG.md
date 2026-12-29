@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.1
+
+### Added
+
+- The application has a "Cancel" button for a conversion that takes long. Closing or
+  replacing the document stops it too. The conversion runs in its own process: if it
+  fails, the window stays open and tells it.
+
+### Changed
+
+- Large tables take much less time and memory. A table shows at most 60,000 cells, and a
+  long one with too many columns for the page is shown as paragraphs. A warning tells
+  both.
+- An SVG or PDF image that is too complex, or too large once decompressed, is not shown,
+  and a warning tells it.
+- `--output` no longer replaces a file that is not a PDF.
+- The Typst code of a template reads fewer files: not the whole folder of a page named in
+  the settings, nor the folders of the other files with `--merge`.
+- `--allow` with a folder that does not exist gives a warning, not an error.
+- The advice to allow a folder is not given for a whole disk or the personal folder, and
+  the name of the folder is quoted.
+
+### Fixed
+
+- The last PDF is kept when the new one cannot be written, for example on a full disk.
+- A very long word, such as a hash, no longer leaves the page. Copied from the PDF, also
+  from a code block, it has no invisible character any more.
+- Some tables inside other tables stopped the conversion.
+- `--new-template --from` tells which parts of the model could not be read, and reads
+  those in UTF-16.
+- The application no longer freezes for several seconds on a document of thousands of
+  pages.
+
 ## 0.6.0
 
 ### Added

@@ -5,7 +5,7 @@ default-members = ["."]
 
 # The version of the command and of the application.
 [workspace.package]
-version = "0.6.0"
+version = "0.6.1"
 
 [package]
 name = "md2pdf"
@@ -38,6 +38,9 @@ typst-render = { version = "0.15", optional = true }
 # PDF files drawn again for the PDF standards, with the fonts that every reader
 # has: the same versions as Typst, and no other code.
 hayro-svg = { version = "0.7", default-features = false }
+# The SVG images are measured before they are drawn: the same versions as Typst.
+usvg = { version = "0.47", default-features = false }
+simplecss = "0.2.2"
 kurbo = "0.13"
 typst-assets = "0.15"
 typst-kit = { version = "0.15", features = ["embedded-fonts", "scan-fonts"] }

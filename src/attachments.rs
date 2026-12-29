@@ -10,6 +10,10 @@ use crate::escape::escape_string;
 use crate::meta::{Metadata, Value};
 use crate::settings::Kind::{self, *};
 
+/// Start of the virtual paths of the attached files. They are not shown: the limits of
+/// the images are not for them.
+pub const ROOT: &str = "/@attached";
+
 /// Settings key.
 pub const KEY: &str = "attachments";
 
@@ -207,7 +211,7 @@ pub fn head(meta: &Metadata) -> String {
         let name = distinct(name_of(&file), &mut taken);
         // The content is read apart: only the name goes to the PDF.
         let mut args = format!(
-            "\"{}\", read(\"{}\", encoding: none), mime-type: \"{}\"",
+            "\"{}\", read(\"{ROOT}{}\", encoding: none), mime-type: \"{}\"",
             escape_string(&name),
             escape_string(&disk::virtual_path(Path::new(file.path))),
             mime_type(&name).unwrap_or_else(|| mime_type(file.path).unwrap_or(UNKNOWN)),

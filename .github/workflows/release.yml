@@ -2,7 +2,8 @@ name: Release
 
 # Every run builds the archives of the command and the installers of the desktop
 # application, stores them as artifacts of the run and starts each program on its
-# own system. Only a tag v* publishes them as a release.
+# own system. The checks of ci.yml run too. Only a tag v* publishes a release, once
+# everything has succeeded.
 on:
   push:
     tags: ["v*"]
@@ -36,6 +37,11 @@ jobs:
             exit 1
           fi
 
+  # All the checks, on every system: nothing is published without them.
+  test:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
   build:
     needs: check
     runs-on: ubuntu-latest
@@ -46,17 +52,6 @@ jobs:
 
       - name: Install Rust
         run: bash scripts/setup-ci.sh
-
-      - name: Tests
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: cargo test --locked
-
-      # The archives do not use the build of the tests, and need the room.
-      - name: Free the disk
-        run: |
-          rm -rf target/debug
-          df -h .
 
       - name: Build the archives
         run: bash scripts/build-release.sh
@@ -160,7 +155,7 @@ jobs:
 
   # A separate job, so that the build never has a token that can write.
   publish:
-    needs: [build, smoke, app]
+    needs: [test, build, smoke, app]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

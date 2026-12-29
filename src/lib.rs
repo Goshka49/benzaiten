@@ -7,6 +7,7 @@
 pub mod access;
 mod attachments;
 mod bibliography;
+mod check;
 pub mod choices;
 #[cfg(feature = "cli")]
 mod cli;

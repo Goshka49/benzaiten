@@ -6,14 +6,14 @@
 
 mod commands;
 mod pages;
-mod worker;
 
 use std::path::PathBuf;
 
 use commands::Session;
+use md2pdf_app::engine;
+use md2pdf_app::worker::{Program, Worker};
 use serde_json::json;
 use tauri::{DragDropEvent, Emitter, Manager, UriSchemeResponder, WindowEvent};
-use worker::Worker;
 
 fn main() {
     // Before anything that needs a screen: the checks of a release use it.
@@ -22,6 +22,9 @@ fn main() {
     if first.as_ref().is_some_and(|arg| arg == "--version") {
         println!("md2pdf-app {}", env!("CARGO_PKG_VERSION"));
         return;
+    }
+    if first.as_ref().is_some_and(|arg| arg == engine::ARGUMENT) {
+        engine::run(args.next().as_ref().and_then(|version| version.to_str()));
     }
     // The macOS of the past gave options of its own.
     let file = first
@@ -34,9 +37,9 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             // Without a window, there is nobody to tell.
-            app.manage(Worker::start(move |event| {
+            app.manage(Worker::new(Program::this()?, move |event| {
                 let _ = handle.emit("preview", event);
-            })?);
+            }));
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("page", |context, request, responder| {
@@ -67,6 +70,7 @@ fn main() {
             commands::pick_folder,
             commands::pick_output,
             commands::preview,
+            commands::cancel,
             commands::close_document,
             commands::export_pdf,
             commands::open_file,

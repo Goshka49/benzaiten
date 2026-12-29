@@ -101,6 +101,11 @@ The preview shows the pages of the PDF. It is made again when the document, an i
 settings or the template change. If the new version has an error, the last good pages
 stay, marked "Not up to date".
 
+A long conversion has a "Cancel" button. The document stays open: choose "Convert again",
+or change an option, to start it again. You can also open another document at any time,
+without waiting. A document that needs too much memory stops its conversion, not the
+application.
+
 ## Messages
 
 Errors and warnings are listed under the pages, with the line of the Markdown when it is
