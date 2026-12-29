@@ -25,12 +25,17 @@ last page, fonts and colors.
   precedence.
 - **Path**, such as `./reports`: contains `/` or `\`, or starts with `.`.
 
+The [desktop application](app.md#choose-a-template) lists the same templates.
+
 ## Create your company template
 
 ```bash
 md2pdf --new-template my-brand
 md2pdf document.md --template my-brand
 ```
+
+Templates are created with the `md2pdf` [command](installation.md#application-or-command),
+not in the desktop application.
 
 A simple name creates the template in the [storage
 folder](settings.md#storage-folder), ready to use from anywhere. To create it

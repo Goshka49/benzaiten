@@ -2,7 +2,9 @@
 
 The application converts a Markdown file to PDF in a window, without a terminal. It
 uses the same engine and the same templates as the `md2pdf` command, and gives the
-same PDF. The texts of the window are in English or in French, like your system.
+same PDF. To choose between the two, see [Application or
+command](installation.md#application-or-command). The texts of the window are in English
+or in French, like your system.
 
 - [Install](#install)
 - [First launch](#first-launch)
@@ -41,7 +43,8 @@ Download the installer for your computer from the
   ```
 
 The application does not install the `md2pdf` command, and does not need it. Both can
-be on the same computer.
+be on the same computer: see [what each one
+does](installation.md#application-or-command).
 
 ## First launch
 
@@ -64,8 +67,8 @@ unknown developer](https://support.apple.com/en-euro/102445).
 
 ## Open a document
 
-Choose "Open a Markdown file", or drop the file on the window. The pages appear at once:
-nothing else is required.
+Choose "Open a Markdown file" (Ctrl+O, or ⌘O on macOS), or drop the file on the window:
+`.md`, `.markdown` or `.txt`. The pages appear at once: nothing else is required.
 
 The document is only read, never changed. Edit it in the editor of your choice: the
 preview follows each time you save.
@@ -80,17 +83,24 @@ You can choose another one for this conversion:
 - one of your templates, from the [storage folder](settings.md#storage-folder);
 - the folder of a template, with "Other folder…".
 
+A template added to the storage folder appears in the list when you come back to the
+window.
+
 ## Options
 
 "More options" holds a few settings. Without a change, those of the document apply.
 
-| Option | See |
-| --- | --- |
-| Table of contents | [Settings](settings.md) |
-| Language | [Settings](settings.md) |
-| PDF standard | [PDF standards](pdf-standards.md) |
-| Download the images of the web | [Remote images](remote-images.md) |
-| Other allowed folders | [Files that a document can read](settings.md#files-that-a-document-can-read) |
+| Option | Choices | See |
+| --- | --- | --- |
+| Table of contents | As in the document, yes, no | [Settings](settings.md#title-and-metadata) |
+| Language | Detected, or one of the list | [Language](settings.md#language) |
+| PDF standard | As in the document, PDF/A-2b, PDF/UA-1, or both | [PDF standards](pdf-standards.md) |
+| Download web images | Off, on | [Remote images](remote-images.md) |
+| Other allowed folders | "Add a folder…" | [Files that a document can read](settings.md#files-that-a-document-can-read) |
+
+These options go back to their first values when you open another document. The template
+stays. For another language or standard, use the `lang` and `pdf-standard`
+[settings](settings.md) in the document.
 
 A document has the same rights as with the command: it reads its own folder and the ones
 that you allow, and does not use the network unless you ask for its remote images.
@@ -101,22 +111,29 @@ The preview shows the pages of the PDF. It is made again when the document, an i
 settings or the template change. If the new version has an error, the last good pages
 stay, marked "Not up to date".
 
-A long conversion has a "Cancel" button. The document stays open: choose "Convert again",
-or change an option, to start it again. You can also open another document at any time,
-without waiting. A document that needs too much memory stops its conversion, not the
-application.
+After a second, a conversion shows a "Cancel" button. The document stays open, without its
+pages, and the preview no longer follows the file: choose "Convert again", or change an
+option, to start again. You can also close the document or open another one at any time,
+which stops the conversion too.
+
+The conversion runs in a process of its own. If a document needs too much memory or is too
+complex, only this process stops: the window stays open, tells it, and offers "Convert
+again".
 
 ## Messages
 
-Errors and warnings are listed under the pages, with the line of the Markdown when it is
-known. They are in English. Some come with a button that solves the problem, for example
-"Allow this folder" when an image is outside the folder of the document.
+Errors, warnings and notes are listed under the pages, with the line of the Markdown when
+it is known. They are in English. Two have a button that solves the problem: "Allow this
+folder" when a file is outside the folder of the document, and "Download the images" for
+those of the web. There is no such button for a whole disk or your personal folder: add
+the folder in the options if you want it.
 
 ## Export
 
-"Export PDF" asks where to save the file, next to the document by default. You can then
-open the PDF or show it in its folder. The application refuses to replace the document
-or a file that it uses.
+"Export PDF" (Ctrl+S, or ⌘S on macOS) asks where to save the file, next to the document by
+default. You can then open the PDF or show it in its folder. The application refuses to
+replace the document or a file that it uses. If the PDF cannot be written, for example on
+a full disk, the one that was there is kept.
 
 ## Limits
 
@@ -124,4 +141,5 @@ or a file that it uses.
   command.
 - Templates are chosen here, but created with the command for now: see
   [Templates](templates.md).
+- The options `--style`, `--strict` and `--dry-run` are only in the command.
 - No automatic update: install the new version over the old one.
