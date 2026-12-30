@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- The application creates and changes templates, in its "Templates" screen: forms for the
+  colors, fonts, headings, pages, header, footer, cover and tables, with a preview that
+  follows each change. A template starts blank, from another one, or from a Word or
+  LibreOffice document. Your comments in `template.yaml` stay.
+
 ## 0.7.0
 
 ### Added

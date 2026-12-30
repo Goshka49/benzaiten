@@ -2,18 +2,30 @@
 
 import * as backend from "./backend.js";
 import { button } from "./dom.js";
+import { asking } from "./editor/dialog.js";
+import { templateSession } from "./editor/session.js";
+import { leaveTemplate, notify } from "./editor/unsaved.js";
 import { language, t } from "./i18n.js";
 import * as convert from "./screens/convert.js";
+import * as templates from "./screens/templates.js";
 
-// Each one exports `id`, `title`, `mount(root, context)` and `unmount()`.
-const SCREENS = [convert];
+// Each one exports `id`, `title`, `mount(root, context)` and `unmount()`. `release()`
+// is optional: it ends what is under way, and tells whether the screen can go.
+const SCREENS = [convert, templates];
 
 const root = document.getElementById("screen");
 const bar = document.getElementById("screens");
 let current = null;
+let moving = false;
 
-function show(screen, context) {
-  if (current === screen) return;
+async function show(screen, context) {
+  if (current === screen || moving) return;
+  if (current && current.release) {
+    moving = true;
+    const free = await current.release();
+    moving = false;
+    if (!free) return;
+  }
   if (current) current.unmount();
   root.textContent = "";
   current = screen;
@@ -24,10 +36,23 @@ function show(screen, context) {
   screen.mount(root, context);
 }
 
+/** The window waits for an answer, whatever the screen. */
+async function closing({ session }) {
+  if (asking()) return;
+  try {
+    await session.sync();
+    if (await leaveTemplate(session, t("unsaved.quit"))) await backend.quit();
+  } catch (error) {
+    await notify(String(error));
+  }
+}
+
 async function start() {
   document.documentElement.lang = language;
   // What the screens share. `file` is the open document, or the one to open.
   const context = { backend, version: "", templates: [], file: null, problem: null };
+  // The template being edited, whatever the screen.
+  context.session = templateSession(backend);
   try {
     Object.assign(context, await backend.start());
   } catch (error) {
@@ -41,6 +66,7 @@ async function start() {
     bar.append(tab);
   }
   show(SCREENS[0], context);
+  backend.onClosing(() => closing(context)).catch(() => {});
 }
 
 // A file dropped on a web page would replace the interface. The drops that count

@@ -256,6 +256,101 @@ const NOT_IN_DEFAULT: &[&str] = &[
 /// Usual words that are close to a key.
 const NOT_TYPOS: &[&str] = &["contract", "data", "land", "long", "preference"];
 
+/// What an interface needs to know to offer a setting.
+pub struct Schema {
+    /// Name of the kind, such as `color`.
+    pub kind: &'static str,
+    /// `false` is accepted too.
+    pub or_false: bool,
+    /// `true` and `false` are accepted too.
+    pub or_flag: bool,
+    /// A text is accepted too.
+    pub or_text: bool,
+    /// Settings of a group.
+    pub keys: Vec<(&'static str, Schema)>,
+}
+
+impl Schema {
+    fn new(kind: Kind) -> Self {
+        let plain = |kind, keys: Keys| Self {
+            kind,
+            or_false: false,
+            or_flag: false,
+            or_text: false,
+            keys: schemas(keys),
+        };
+        let name = match kind {
+            OrFalse(inner) => {
+                return Self {
+                    or_false: true,
+                    ..Self::new(*inner)
+                }
+            }
+            OrFlag(inner) => {
+                return Self {
+                    or_flag: true,
+                    ..Self::new(*inner)
+                }
+            }
+            OrText(inner) => {
+                return Self {
+                    or_text: true,
+                    ..Self::new(*inner)
+                }
+            }
+            Group(keys) => return plain("group", keys),
+            Margins => return plain("margins", SIDES),
+            Any => "any",
+            Text => "text",
+            Line => "line",
+            Names => "names",
+            Texts => "texts",
+            Flag => "flag",
+            Number => "number",
+            Color => "color",
+            Align => "align",
+            Fonts => "fonts",
+            Paper => "paper",
+            Lang => "lang",
+            Numbering => "numbering",
+            Size => "size",
+            Space => "space",
+            Side => "side",
+            Columns => "columns",
+            Rows => "rows",
+            Macros => "macros",
+        };
+        plain(name, &[])
+    }
+}
+
+fn schemas(keys: Keys) -> Vec<(&'static str, Schema)> {
+    let schema = |(name, kind): &(&'static str, Kind)| (*name, Schema::new(*kind));
+    keys.iter().map(schema).collect()
+}
+
+/// All the settings that are known.
+pub fn schema() -> Vec<(&'static str, Schema)> {
+    let mut all = schemas(COMMON);
+    all.extend(schemas(BUILT_IN));
+    all
+}
+
+/// Why a value cannot be used for a setting, whatever the template. A key that is not
+/// known at the top level can be for the documents: only those in a group are refused.
+pub fn problem(path: &[&str], value: &Value) -> Option<String> {
+    let (key, rest) = path.split_first()?;
+    let kind = kind_of(COMMON, key).or(kind_of(BUILT_IN, key))?;
+    // The same groups as in the file.
+    let value = rest.iter().rev().fold(value.clone(), |value, key| {
+        Value::Map(vec![(key.to_string(), value)])
+    });
+    let mut found = Vec::new();
+    check_value(&value, kind, &mut vec![key.to_string()], &mut found);
+    let problem = found.iter().find(|p| !matches!(p.what, What::Unused(_)))?;
+    Some(problem.message(&one_line(&problem.path.join(".")), "template.yaml"))
+}
+
 /// Settings as they are written in one place.
 pub struct Source {
     /// Such as `the header of the document`.

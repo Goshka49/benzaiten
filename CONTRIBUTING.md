@@ -71,11 +71,13 @@ The engine is a library. The command line and the desktop application both use i
 - `src/preview.rs`: images of the pages, behind the feature `preview`.
 - `src/watch.rs`: files that a document depends on, and their changes.
 - `src/document.rs`: settings, template and Markdown in one Typst source.
-- `src/settings.rs`: checks of the settings.
+- `src/settings.rs`: checks of the settings, and their list for the forms of an interface.
 - `src/access.rs`: files that a document can read.
 - `src/meta.rs`: YAML metadata.
 - `src/storage.rs`: storage folder of each OS.
-- `src/template.rs`: template lookup and reading.
+- `src/template.rs`: template lookup and reading. `src/template/draft.rs`: working copy of
+  a template that an interface changes.
+- `src/yaml_edit.rs`: change of one setting in a YAML text, with its comments kept.
 - `src/completion.rs`: shell completion.
 - `src/pages.rs`: cover, last page, header and footer.
 - `src/office/`: templates created from Word and LibreOffice documents. `docx.rs` and
@@ -118,13 +120,16 @@ Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
   stops it.
 - `app/src/engine.rs`: this process, which converts and watches the files.
 - `app/src/protocol.rs`: messages between the two, and to the interface.
+- `app/src/editor.rs`: the template that is being changed. `app/samples/` holds the example
+  documents of its preview.
 - `app/src/pages.rs`: pages of the preview, as images.
 - `app/src/commands.rs`: commands that the interface can call.
 - `app/src/command_link.rs`: link to the `md2pdf` command, that a button makes on macOS.
 - `app/src/path_variable.rs`, `app/windows/hooks.nsh`: folder of the command in the `PATH`,
   for the installer of Windows.
 - `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that
-  calls Rust, `i18n.js` holds the texts, `screens/` has one module per screen.
+  calls Rust, `i18n.js` holds the texts, `screens/` has one module per screen, `preview.js`
+  the preview that they share, and `editor/` the forms of the templates.
 - `app/tauri.conf.json`, `app/capabilities/`: window, content policy, installers, and
   what the interface is allowed to do.
 - `app/icons/`: icons, all made from `icon.svg` and `icon-macos.svg`. After a change, run
@@ -133,7 +138,9 @@ Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
   `cargo-tauri` to `target/release-tools/`.
 
 The [design of the application](docs/superpowers/specs/2026-12-28-desktop-app-design.md)
-explains the choices.
+and the one of the
+[template editor](docs/superpowers/specs/2026-12-30-template-editor-design.md) explain the
+choices.
 
 ## Publish a release
 

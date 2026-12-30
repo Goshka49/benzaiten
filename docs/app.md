@@ -14,6 +14,7 @@ or in French, like your system.
 - [Preview](#preview)
 - [Messages](#messages)
 - [Export](#export)
+- [Create and change your templates](#create-and-change-your-templates)
 - [Limits](#limits)
 
 ## Install
@@ -85,7 +86,8 @@ You can choose another one for this conversion:
 - the folder of a template, with "Other folder…".
 
 A template added to the storage folder appears in the list when you come back to the
-window.
+window. The "Templates" screen [creates and changes](#create-and-change-your-templates)
+them.
 
 ## Options
 
@@ -136,11 +138,47 @@ default. You can then open the PDF or show it in its folder. The application ref
 replace the document or a file that it uses. If the PDF cannot be written, for example on
 a full disk, the one that was there is kept.
 
+## Create and change your templates
+
+The "Templates" screen, at the top of the window, needs neither code nor YAML. What it
+writes is an ordinary [template](templates.md): the command uses it too.
+
+**Create.** Give a name, and choose what to start from: a blank template with a cover, a
+header, a footer and a last page, a copy of one of yours, or [a Word or LibreOffice
+document](templates.md#start-from-a-word-or-libreoffice-document), whose look is taken
+over. The built-in templates cannot be changed.
+
+**Change.** Open a template of the list, or the folder of another one. The settings are
+in sections:
+
+| Section | Holds |
+| --- | --- |
+| Identity | Company, contact, legal notice, logo, main color, band on the left, watermark |
+| Text | Font, size, color, spacing |
+| Headings | Numbering, and the look of each level |
+| Page | Format, margins, letterhead |
+| Header and footer | Three areas each, with buttons to insert the title, the page number, the logo... |
+| Cover and last page | None, a standard one, an image or a PDF, or your own text |
+| Table of contents, Tables, Alerts | Their look |
+| Files as text | `template.yaml` and the other texts, for what has no form: [choices](templates.md#offer-predefined-choices), [lists](lists.md), Typst code |
+
+"Default" means that the template says nothing: "Reset" goes back to it. "Add a file…"
+and "Add a font file…" copy an image, a PDF or a font in the template, so that its folder can
+be given to someone else.
+
+**See.** The pages follow each change. They show an example, or your own document if you
+choose it in "Preview with". The settings of a document come before those of the template:
+a color set in the document does not change here.
+
+**Save.** Nothing changes in your template before "Save" (Ctrl+S, or ⌘S on macOS). The
+comments that you wrote in `template.yaml` stay. If something is not saved, the
+application asks before it closes. It also asks before it replaces a file that another
+program has changed in the meantime.
+
 ## Limits
 
 - One document at a time. To convert several files, or to [merge](merge.md) them, use the
   command.
-- Templates are chosen here, but created with the command for now: see
-  [Templates](templates.md).
+- Templates cannot be renamed or deleted here: "Show in folder" gives their place.
 - The options `--style`, `--strict` and `--dry-run` are only in the command.
 - No automatic update: install the new version over the old one.

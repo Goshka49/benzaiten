@@ -279,6 +279,31 @@ impl Fonts {
     }
 }
 
+/// Names of the fonts of the system, of the program and of a folder, sorted.
+pub fn font_names(dir: Option<&Path>) -> Vec<String> {
+    let mut own = FontStore::new();
+    if let Some(dir) = dir.filter(|dir| dir.is_dir()) {
+        own.extend(scan(dir));
+    }
+    let names = |fonts: &FontStore| -> Vec<String> {
+        let families = fonts.book().families();
+        families.map(|(name, _)| name.to_string()).collect()
+    };
+    let mut found = names(shared_fonts());
+    found.extend(names(&own));
+    // Hidden ones, on macOS.
+    found.retain(|name| !name.starts_with('.'));
+    found.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    found.dedup();
+    found
+}
+
+/// Name of the font in a file, `None` if it cannot be read.
+pub fn font_family(data: &[u8]) -> Option<String> {
+    let font = Font::iter(Bytes::new(data.to_vec())).next()?;
+    Some(font.info().family.clone())
+}
+
 /// Compiles a document. Messages give the lines of its Markdown.
 pub struct Compiler {
     world: MdWorld,

@@ -3,6 +3,7 @@
 
 #[cfg(unix)]
 pub mod command_link;
+pub mod editor;
 pub mod engine;
 pub mod path_variable;
 pub mod protocol;

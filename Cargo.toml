@@ -68,6 +68,8 @@ clap_complete = { version = "4.6.12", features = ["unstable-dynamic"], optional 
 ureq = { version = "~3.6", default-features = false, features = ["rustls-no-provider", "socks-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 url = "2.5"
+# Working copy of a template that is being changed.
+tempfile = "3"
 
 # Certificates of the system, which include those of a company.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -76,9 +78,6 @@ ureq = { version = "~3.6", default-features = false, features = ["platform-verif
 # Those of macOS need its development kit to build: the list of Mozilla is used.
 [target.'cfg(target_os = "macos")'.dependencies]
 ureq = { version = "~3.6", default-features = false, features = ["rustls-webpki-roots"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.dev]
 opt-level = 1

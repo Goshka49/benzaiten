@@ -2,20 +2,19 @@
 
 import { button, h, icon, setText } from "../dom.js";
 import { t } from "../i18n.js";
-import { messagePanel, summary } from "../messages.js";
 import { optionForm } from "../options.js";
-import { pageView, shortcut } from "../pages.js";
+import { shortcut } from "../pages.js";
 import { fileName, isMarkdown, parent, shortFolder } from "../paths.js";
+import { previewArea } from "../preview.js";
 
 export const id = "convert";
 export const title = t("convert.title");
 
-// Below this time, a sign of work is only a flash.
-const PATIENCE = 200;
-// The same for the button that stops it.
-const LONG = 1000;
-
 let leave = null;
+let ready = null;
+
+/** An export goes to its end, and its failure stays in sight. */
+export const release = () => ready();
 
 export function unmount() {
   if (leave) leave();
@@ -28,22 +27,14 @@ export function mount(root, context) {
   // One dialog of the system at a time.
   let picking = false;
 
-  // The conversion in progress: `null` as long as Rust has not given its id.
-  let conversion = null;
-  let version = null;
-  let state = "";
-  let hasPages = false;
-  let sent = Promise.resolve();
-  let sequence = 0;
-  let pending = false;
-  // Steps that arrive before the id that they belong to.
-  let early = [];
-  let slow = 0;
-  let long = 0;
-
   // PDF written last, and whether the document changed since.
   let exported = null;
   let exporting = false;
+  let usable = false;
+  let lastExport = Promise.resolve();
+
+  // What another screen left as it was.
+  const { left } = context;
 
   // The one of the terminal: `installed`, `missing`, `other`, or `null` without one to
   // install.
@@ -91,7 +82,8 @@ export function mount(root, context) {
   const form = optionForm({
     templates: context.templates,
     pick: { template: () => ask(backend.pickTemplate), folder: () => ask(backend.pickFolder) },
-    onChange: refresh,
+    onChange: () => preview.refresh(),
+    saved: left && left.form,
   });
   const exportButton = button({
     text: t("export"),
@@ -119,55 +111,17 @@ export function mount(root, context) {
     h("div", { class: "export" }, exportButton, result),
   );
 
-  const view = pageView(backend.pageUrl);
-  const messages = messagePanel(form.fix);
-  const status = h("span", { class: "state" });
-  const spoken = h("p", { class: "spoken", role: "status" });
-  const alarm = h("p", { class: "spoken", role: "alert" });
-  const working = h("div", { class: "working", hidden: true });
-  const cancelButton = button({
-    text: t("cancel"),
-    class: "small cancel",
-    title: t("cancelTitle"),
-    onclick: cancel,
+  const preview = previewArea({
+    backend,
+    request: () => ({ path: file, ...form.value() }),
+    onFix: form.fix,
+    onStep: outdate,
+    onState: (value) => {
+      usable = value;
+      showExport();
+    },
   });
-  const placeholder = h(
-    "div",
-    { class: "placeholder" },
-    h("div", { class: "sheet" }, h("p", { text: t("preparing") })),
-  );
-  const failureTitle = h("h2");
-  const failureText = h("p");
-  const againButton = button({ text: t("again"), onclick: runAgain });
-  const failure = h(
-    "div",
-    { class: "failure" },
-    icon("document"),
-    failureTitle,
-    failureText,
-    againButton,
-  );
-  // It has the focus when the button that had it goes away.
-  const stage = h("div", { class: "stage", tabIndex: -1 }, view.scroller, placeholder, failure);
-  const noticeText = h("span", { class: "grow" });
-  const notice = h(
-    "div",
-    { class: "strip", role: "status" },
-    noticeText,
-    button({ sign: "close", class: "tool", label: t("dismiss"), onclick: () => tell("") }),
-  );
-  const area = h(
-    "main",
-    { class: "area" },
-    h("div", { class: "toolbar" }, view.counter, status, cancelButton, view.zoomBar),
-    working,
-    notice,
-    stage,
-    messages.element,
-    spoken,
-    alarm,
-  );
-  const opened = h("div", { class: "opened" }, panel, area);
+  const opened = h("div", { class: "opened" }, panel, preview.element);
 
   const drop = h("div", { class: "drop", hidden: true }, h("p", { text: t("dropToOpen") }));
   const screen = h("div", { class: "convert" }, empty, opened, drop);
@@ -178,8 +132,7 @@ export function mount(root, context) {
   /** One line for the user, in the part that is in sight. */
   function tell(text) {
     setText(emptyNotice, file ? "" : text);
-    setText(noticeText, file ? text : "");
-    notice.hidden = !file || !text;
+    preview.tell(file ? text : "");
   }
 
   async function ask(dialog) {
@@ -200,17 +153,15 @@ export function mount(root, context) {
     if (path) openDocument(path);
   }
 
-  function openDocument(path) {
+  /** `again`: the one that was there before another screen, with its options. */
+  function openDocument(path, again = false) {
     if (path !== file) {
-      form.reset();
-      messages.clear();
-      view.clear();
-      hasPages = false;
+      if (!again) form.reset();
       exported = null;
-      setState("");
+      preview.reset();
       showResult();
     }
-    const first = !file;
+    const first = !file && !again;
     file = path;
     context.file = path;
     tell("");
@@ -220,21 +171,18 @@ export function mount(root, context) {
     folder.title = parent(path);
     document.title = `${fileName(path)} - md2pdf`;
     showParts();
-    if (first) view.scroller.focus({ preventScroll: true });
-    refresh();
+    if (first) preview.focus();
+    preview.refresh();
     loadTemplates();
   }
 
   function closeDocument() {
-    forget();
+    preview.forget();
     file = null;
     context.file = null;
-    hasPages = false;
     exported = null;
     form.reset();
-    messages.clear();
-    view.clear();
-    setState("");
+    preview.reset();
     showResult();
     tell("");
     document.title = "md2pdf";
@@ -300,149 +248,17 @@ export function mount(root, context) {
     }
   }
 
-  // --- Conversion ---
-
-  function refresh() {
-    sent = send();
-  }
-
-  /** Steps of the conversions before this point no longer count. */
-  function forget() {
-    sequence += 1;
-    conversion = null;
-    version = null;
-    pending = false;
-    early = [];
-  }
-
-  async function send() {
-    forget();
-    pending = true;
-    const mine = sequence;
-    setState("working");
-    try {
-      const given = await backend.preview({ path: file, ...form.value() });
-      if (mine !== sequence) return;
-      conversion = given;
-    } catch (error) {
-      if (mine !== sequence) return;
-      pending = false;
-      fail([{ level: "error", text: String(error), fix: null }], true);
-      return;
-    }
-    pending = false;
-    const steps = early;
-    early = [];
-    steps.forEach(receive);
-  }
-
-  function receive(step) {
-    if (pending) {
-      early.push(step);
-      return;
-    }
-    if (conversion === null || step.id !== conversion) return;
-    if (version !== null && step.version < version) return;
-    version = step.version;
-    if (step.lost) {
-      view.clear();
-      hasPages = false;
-    }
-    if (step.state !== "working" && exported && exported.path && exported.version !== version) {
-      exported.old = true;
-      showResult();
-    }
-    if (step.state === "working") {
-      setState("working");
-    } else if (step.state === "ready") {
-      hasPages = true;
-      setState("ready");
-      view.show(step.version, step.pages);
-      messages.show(step.messages);
-      setText(alarm, "");
-      setText(spoken, t("pageCount", { n: step.pages.length }));
-    } else if (step.state === "failed") {
-      fail(step.messages, step.lost);
-    } else if (step.state === "cancelled") {
-      const focused = document.activeElement === cancelButton;
-      setState("cancelled");
-      messages.show([]);
-      setText(alarm, "");
-      setText(spoken, t("cancelled"));
-      if (focused) againButton.focus();
-    }
-  }
-
-  /** The end comes back as a step, unless the conversion has just ended. */
-  async function cancel() {
-    const mine = sequence;
-    // The request has to reach Rust before.
-    await sent;
-    if (mine !== sequence || state !== "working") return;
-    backend.cancel().catch((error) => tell(String(error)));
-  }
-
-  function runAgain() {
-    refresh();
-    stage.focus({ preventScroll: true });
-  }
-
-  /** `stopped`: the file is no longer watched. */
-  function fail(list, stopped) {
-    setText(failureText, t(stopped ? "failed.stopped" : "failed.about"));
-    againButton.hidden = !stopped;
-    setState("failed");
-    messages.show(list);
-    const first = list.find((message) => message.level === "error");
-    setText(alarm, first ? `${summary(list)}. ${first.text}` : t("failed"));
-  }
-
-  function setState(value) {
-    // The time counts from the start, not from each step.
-    if (value !== "working") {
-      clearTimeout(long);
-      long = 0;
-      showCancel(false);
-    } else if (!long) {
-      long = setTimeout(showCancel, LONG, true);
-    }
-    state = value;
-    clearTimeout(slow);
-    if (value === "working" && hasPages) slow = setTimeout(showProgress, PATIENCE);
-    else showProgress();
-    placeholder.hidden = hasPages || value !== "working";
-    failure.hidden = hasPages || (value !== "failed" && value !== "cancelled");
-    if (value === "failed") setText(failureTitle, t("failed"));
-    if (value === "cancelled") {
-      setText(failureTitle, t("cancelled"));
-      setText(failureText, t("cancelled.about"));
-      againButton.hidden = false;
-    }
-    view.scroller.hidden = !hasPages;
-    view.zoomBar.hidden = !hasPages;
-    showExport();
-  }
-
-  function showCancel(visible) {
-    // The keyboard does not lose its place.
-    if (!visible && document.activeElement === cancelButton) stage.focus({ preventScroll: true });
-    cancelButton.hidden = !visible;
-  }
-
-  function showProgress() {
-    const busy = state === "working";
-    const outdated = state === "failed" && hasPages;
-    working.hidden = !busy;
-    setText(status, busy && hasPages ? t("updating") : outdated ? t("outdated") : "");
-    status.classList.toggle("bad", outdated);
-    status.title = outdated ? t("outdated.about") : "";
-    if (busy) setText(spoken, t(hasPages ? "updating" : "preparing"));
-  }
-
   // --- Export ---
 
+  /** A new version makes the PDF written before an old one. */
+  function outdate({ state, version }) {
+    if (state === "working" || !exported || !exported.path || exported.version === version) return;
+    exported.old = true;
+    showResult();
+  }
+
   function showExport() {
-    exportButton.disabled = exporting || !hasPages || state === "failed";
+    exportButton.disabled = exporting || !usable;
     setText(exportButton.firstChild, t(exporting ? "exporting" : "export"));
   }
 
@@ -455,12 +271,16 @@ export function mount(root, context) {
     exported = null;
     showResult();
     showExport();
+    lastExport = write(from, path);
+  }
+
+  async function write(from, path) {
     let done;
     try {
       // The last choices have to reach Rust before the export.
-      await sent;
+      await preview.sent();
       await backend.exportPdf(path);
-      done = { path, version, old: false };
+      done = { path, version: preview.version(), old: false };
     } catch (error) {
       done = { error: t("exportFailed", { error: String(error) }) };
     }
@@ -520,28 +340,37 @@ export function mount(root, context) {
   window.addEventListener("keydown", onKey);
   window.addEventListener("focus", loadTemplates);
   window.addEventListener("focus", loadCommand);
-  const listening = [backend.onPreview(receive), backend.onDrop(dropped)];
+  const listening = [preview.listening, backend.onDrop(dropped)];
+
+  ready = async () => {
+    if (picking) return false;
+    if (!exporting) return true;
+    await lastExport;
+    return !(exported && exported.error);
+  };
 
   leave = () => {
+    context.left = { file, form: form.save() };
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("focus", loadTemplates);
     window.removeEventListener("focus", loadCommand);
-    listening.forEach((one) => one.then((stop) => stop()));
-    clearTimeout(slow);
-    clearTimeout(long);
-    forget();
-    view.destroy();
+    listening[1].then((stop) => stop()).catch(() => {});
+    preview.destroy();
   };
 
+  const again = Boolean(left && context.file && left.file === context.file);
   showParts();
-  setState("");
-  messages.show([]);
-  notice.hidden = true;
+  // Without a flash, when the document comes back.
+  empty.hidden = again;
   if (context.problem) tell(context.problem);
+  context.problem = null;
   loadCommand();
   // The events are only sent once, so the listeners come first.
   Promise.all(listening).then(
-    () => context.file && !file && openDocument(context.file),
-    (error) => tell(String(error)),
+    () => context.file && !file && openDocument(context.file, again),
+    (error) => {
+      showParts();
+      tell(String(error));
+    },
   );
 }
