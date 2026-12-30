@@ -29,7 +29,7 @@ same PDF.
 | Documents | One at a time | Several at once, or [merged](merge.md) into one PDF |
 | After a change of the file | The preview follows, the PDF is exported with a button | [`--watch`](watch.md) writes the PDF again |
 | Scripts, CI, standard input and output | No | Yes |
-| Templates | Uses them | Uses and [creates](templates.md#create-your-company-template) them, also from Word or LibreOffice |
+| Templates | Uses, [creates and changes](app.md#create-and-change-your-templates) them, with forms and a preview | Uses and [creates](templates.md#create-your-company-template) them |
 | Options | Template, contents, language, PDF standard, remote images, allowed folders | [All](../README.md#options), with `--style`, `--strict` and `--dry-run` |
 | Shell completion | No | [Yes](#shell-completion) |
 | [Nix](#nix) | No | Yes |
@@ -38,8 +38,8 @@ same PDF.
 What is written in the header of a document or in `md2pdf.yaml` works in both.
 
 - **Install the application** on your own computer. Use the window to write documents, see
-  their pages and export them, and the command that comes with it to convert many files or
-  to create templates.
+  their pages, export them and change your templates, and the command that comes with it
+  for many files or for scripts.
 - **Take the archive** for the command alone: on a server, in CI, or on a Linux that the
   installers do not cover.
 

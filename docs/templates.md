@@ -34,8 +34,9 @@ md2pdf --new-template my-brand
 md2pdf document.md --template my-brand
 ```
 
-Templates are created with the `md2pdf` [command](installation.md#application-or-command),
-not in the desktop application.
+The [desktop application](app.md#create-and-change-your-templates) creates and changes
+templates too, with forms and a preview. This page describes what a template holds, and
+the command.
 
 A simple name creates the template in the [storage
 folder](settings.md#storage-folder), ready to use from anywhere. To create it

@@ -62,8 +62,8 @@ app/ui/screens/templates.js the screen; app/ui/editor/ its parts
 | `create_template({ name, from })` | `{ state, notes }`. `from`: `null`, `{ kind: "template", name }` or `{ kind: "office", path }`; `notes`: texts |
 | `template_state()` | `State`, or `null` when no template is open |
 | `change_template({ path, value })` | `State`. `path`: list of keys such as `["page", "format"]`; `value`: `null` removes the key, and the groups left empty. Fails, without a change, if the value is not accepted |
-| `write_template_text({ name, text })` | `State`. A file of `texts` |
-| `add_template_file({ kind })` | `{ name, state }`, or `null` when the dialog is closed. `kind`: `image` (images and PDF) or `font`. The file is copied in the working copy; `name` is what a setting holds |
+| `write_template_text({ name, text })` | `State`. A file of `texts`, or a new `cover.md` or `last-page.md` |
+| `add_template_file({ kind })` | `{ name, state }`, or `null` when the dialog is closed. `kind`: `image` (images and PDF) or `font`. The file is copied in the working copy; `name` is what a setting holds: the file, or the family of the font |
 | `save_template({ force })` | `{ state, conflicts }`. `conflicts`: names of the files changed by another program. If there are some and `force` is `false`, nothing is written |
 | `close_template()` | nothing: drops the working copy and its changes |
 | `show_template()` | nothing: shows the saved folder in the file manager |
