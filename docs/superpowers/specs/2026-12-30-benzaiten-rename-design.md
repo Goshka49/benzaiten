@@ -9,7 +9,7 @@ uses md2pdf yet, so the change is made at once, without a transition.
 Released as 0.8.0, after 0.7.0 and the template editor. Nothing else changes in this
 version, so a difference in a PDF is a bug.
 
-Not in this work: a new icon, other features, a rewrite of the past. The changelog, the
+Not in this work: other features, a rewrite of the past. The changelog, the
 releases already published and the dated designs keep the old name.
 
 ## Approaches
@@ -55,6 +55,14 @@ Do the same with `~/.config/md2pdf` if it exists. Rename each `md2pdf.yaml` to
 `benzaiten.yaml`, there and next to the documents. Move the old application to the Trash,
 then choose "Install the benzaiten command" in the new one.
 
+## Logo
+
+The logo is a drawing of the goddess, in gold, lotus red, cream and black, traced to SVG
+from the board of the author. The files of the icon hold two drawings: the whole logo with the name from
+128 px, and the portrait alone below, where the rest cannot be read. The icon of macOS keeps
+its margin. The horizontal banner opens the README, and the logo is on the first screen
+of the application.
+
 ## Repository
 
 1. Wait until 0.7.0 and its wiki are published, and the template editor is merged.
@@ -68,8 +76,9 @@ then choose "Install the benzaiten command" in the new one.
 
 1. Names of the crates, of the command, of the settings, and of what is inside the code.
 2. The application: texts in both languages, window titles, "Quit" menu, link on macOS.
-3. Installers, build scripts, workflows, Nix.
-4. Documentation and changelog, with the move above in the changelog.
+3. The logo: icons of the three systems, first screen, README.
+4. Installers, build scripts, workflows, Nix.
+5. Documentation and changelog, with the move above in the changelog.
 
 Each step passes the tests before the next one.
 
