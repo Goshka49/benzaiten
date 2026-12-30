@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 **md2pdf is now Benzaiten**, with a new logo. The PDFs stay the same, but the old name is no
 longer read anywhere. If you come from md2pdf:
