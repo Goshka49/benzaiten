@@ -35,12 +35,13 @@ pub mod pdf_image;
 pub mod preview;
 mod refs;
 pub mod remote;
-mod settings;
+pub mod settings;
 mod source;
 mod standards;
 mod storage;
 pub mod template;
 pub mod watch;
+mod yaml_edit;
 
 #[cfg(feature = "cli")]
 pub use cli::{prepare, run, say, Args};

@@ -12,6 +12,10 @@ use crate::fix::Outside;
 use crate::meta::{self, Metadata};
 use crate::{disk, office, storage};
 
+mod draft;
+
+pub use draft::{Asset, Draft};
+
 /// Prefix of templates in the virtual file tree seen by Typst.
 const VIRTUAL_DIR: &str = "@templates";
 
@@ -21,6 +25,9 @@ pub const SETTINGS: &str = "template.yaml";
 
 /// Folder of the fonts of a template.
 const FONTS: &str = "fonts";
+
+/// Files that can be put there.
+pub const FONT_FILES: &[&str] = &["ttf", "otf", "ttc", "otc"];
 
 /// Starter template created by `--new-template`.
 const STARTER: &[(&str, &str)] = &[
@@ -379,6 +386,33 @@ pub fn create(spec: &Path, from: Option<&Path>) -> Result<Created> {
         }
     };
     Ok(Created { dir, notes })
+}
+
+/// Creates a template in the storage folder, as a copy of another one.
+pub fn duplicate(name: &str, from: &str) -> Result<()> {
+    let dir = free_place(name)?;
+    let template = Template::find(from, Path::new("."), None)?;
+    let source = template
+        .dir()
+        .context("a built-in template cannot be copied")?;
+    draft::copy(source, &dir, template.access.as_ref()).inspect_err(|_| {
+        // Half of a template is of no use. The folder is new.
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+}
+
+/// Folder of a new template of the storage folder, for a name that can be used and
+/// is free.
+pub fn free_place(name: &str) -> Result<PathBuf> {
+    draft::check_name(name)?;
+    if embedded(&name.to_lowercase()).is_some() {
+        bail!("{name} is the name of a built-in template");
+    }
+    let dir = new_folder(Path::new(name))?;
+    if dir.exists() || stored(name).is_some() {
+        bail!("a template named {name} already exists");
+    }
+    Ok(dir)
 }
 
 /// Where a template comes from.
