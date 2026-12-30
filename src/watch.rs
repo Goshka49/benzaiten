@@ -457,16 +457,16 @@ mod tests {
         assert_eq!(
             sources(&root, &Options::default()),
             [
+                "benzaiten.yaml",
                 "docs/a.md",
+                "docs/benzaiten.yaml",
                 "docs/cover.md",
                 "docs/logo.png",
-                "docs/benzaiten.yaml",
                 "end.pdf",
                 "house",
                 "house/fonts/a.ttf",
                 "house/foot.typ",
                 "house/template.yaml",
-                "benzaiten.yaml",
             ]
         );
     }
