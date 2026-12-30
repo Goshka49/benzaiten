@@ -17,6 +17,10 @@ tauri = "2.13.1"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
 
+# The PATH of the user, that the installer changes.
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [build-dependencies]
 tauri-build = "2.8.1"
 

@@ -1,11 +1,12 @@
 # Installation
 
 md2pdf comes as two programs: a desktop application, with an installer, and the `md2pdf`
-command, in an archive. This page compares them, then covers what follows the download,
+command, which comes with the application or alone in an archive. This page compares them, then covers what follows the download,
 the other ways to install, and the shell completion.
 
 - [Application or command](#application-or-command)
 - [Install the download](#install-the-download)
+- [The command of the application](#the-command-of-the-application)
 - [If the system blocks the first run](#if-the-system-blocks-the-first-run)
 - [Check the download](#check-the-download)
 - [Update and uninstall](#update-and-uninstall)
@@ -21,8 +22,8 @@ same PDF.
 | | Desktop application | Command |
 | --- | --- | --- |
 | What it is | A window, with a preview of the pages | One program, `md2pdf`, for a terminal |
-| Files | `md2pdf-app-*`: `.exe`, `.dmg`, `.deb`, `.rpm` | `md2pdf-*`: `.tar.gz`, `.zip` on Windows |
-| Installation | An installer, or a copy to Applications on macOS | None: extract the archive |
+| Files | `md2pdf-app-*`: `.exe`, `.dmg`, `.deb`, `.rpm` | In those of the application, or alone in `md2pdf-*`: `.tar.gz`, `.zip` on Windows |
+| Installation | An installer, or a copy to Applications on macOS | [With the application](#the-command-of-the-application), or none: extract the archive |
 | Administrator rights | Only on Linux (`sudo`) | None, except to copy it to a system folder |
 | System | Windows, macOS 11, Ubuntu 22.04, Debian 12 or a recent Fedora, or later | Windows, macOS, any Linux, also without a screen |
 | Documents | One at a time | Several at once, or [merged](merge.md) into one PDF |
@@ -36,12 +37,11 @@ same PDF.
 
 What is written in the header of a document or in `md2pdf.yaml` works in both.
 
-- **Take the application** to write documents, see their pages and export them, without a
-  terminal.
-- **Take the command** to convert many files, to automate, to work on a server, or to
-  create templates.
-- **Take both** to create the templates of a team with the command and use them in the
-  window. The installers do not include the command, and neither program needs the other.
+- **Install the application** on your own computer. Use the window to write documents, see
+  their pages and export them, and the command that comes with it to convert many files or
+  to create templates.
+- **Take the archive** for the command alone: on a server, in CI, or on a Linux that the
+  installers do not cover.
 
 Both read the same [storage folder](settings.md#storage-folder): a template created with
 the command is in the list of the application, and the `md2pdf.yaml` of this folder
@@ -54,6 +54,27 @@ counts for both.
 - **Command**: choose the [archive](../README.md#command) of your computer and extract it.
   Copy the program to a folder of your `PATH` to call it from anywhere.
 
+## The command of the application
+
+| System | Where the command is | To use it |
+| --- | --- | --- |
+| Windows | `%LOCALAPPDATA%\md2pdf\bin`, which the installer adds to the `PATH` of your user | Open a new terminal |
+| Debian, Ubuntu, Fedora | `/usr/bin/md2pdf` | Nothing to do |
+| macOS | In the application, with a link in `/usr/local/bin` | Choose "Install the md2pdf command", once |
+
+On macOS, the button is at the bottom of the first screen, without an open document. macOS
+asks for the password of an administrator, unless you can already write in
+`/usr/local/bin`. The application must be in Applications first. The button shows again if
+you move the application.
+
+The command is updated and removed with the application. On macOS, the link stays: remove
+it with `sudo rm /usr/local/bin/md2pdf`.
+
+If you installed the archive before, there are two commands, and the terminal takes the
+first one of the `PATH`: `md2pdf --version` gives its version. On Windows and Linux, delete
+the program that you had copied. On macOS, the button reads "Replace the installed md2pdf
+command", and does it.
+
 ## If the system blocks the first run
 
 Neither program is signed by a registered publisher, so the system may block the first
@@ -64,6 +85,9 @@ run:
 | Windows | "More info", then "Run anyway", when you run the installer | The same, when you run the program |
 | macOS | "Open Anyway" in the settings ([all the steps](app.md#first-launch)) | `xattr -d com.apple.quarantine md2pdf` in the extracted folder |
 | Linux | Nothing blocks it | Nothing blocks it |
+
+If macOS blocks the [command of the application](#the-command-of-the-application), run
+`xattr -d com.apple.quarantine /Applications/md2pdf.app/Contents/MacOS/md2pdf`.
 
 ## Check the download
 
@@ -83,8 +107,9 @@ Neither program updates itself.
 
 - **Application**: install the new version over the old one. To uninstall it, use
   Settings > Apps on Windows, move md2pdf from Applications to the Trash on macOS, or run
-  `sudo apt remove md2pdf` or `sudo dnf remove md2pdf` on Linux.
-- **Command**: replace the program by the one of the new archive, or delete it.
+  `sudo apt remove md2pdf` or `sudo dnf remove md2pdf` on Linux. Its command [goes with
+  it](#the-command-of-the-application).
+- **Command alone**: replace the program by the one of the new archive, or delete it.
 
 Your templates and settings are in the [storage folder](settings.md#storage-folder), which
 stays.

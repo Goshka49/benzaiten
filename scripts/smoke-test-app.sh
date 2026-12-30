@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Checks the installers of the desktop application on this machine: they install,
-# hold the licences, and the program starts and gives its version.
+# hold the licences, the program starts and gives its version, and the md2pdf command
+# that comes with it makes a PDF.
 #
 #   scripts/smoke-test-app.sh dist/md2pdf-app-<version>-<platform>.<dmg|exe|deb|rpm> [...]
 #
 # Meant for the workflows in .github/workflows/: on Linux and Windows, it installs
-# the application for good. Runs on Linux, macOS (bash 3.2) and Windows (Git Bash).
+# the application for good (on Windows, it is then uninstalled). Runs on Linux, macOS (bash 3.2) and Windows (Git Bash).
 set -euo pipefail
 
 die() {
@@ -26,6 +27,18 @@ check_version() {
   esac
 }
 
+# check_command <program>: a path, or a name to find in PATH.
+check_command() {
+  local folder
+  check_version "$1"
+  folder=$(mktemp -d)
+  printf '# Title\n\nText.\n' >"$folder/a.md"
+  "$1" "$folder/a.md"
+  [ "$(head -c 5 "$folder/a.pdf")" = %PDF- ] || die "no PDF from $1"
+  rm -r "$folder"
+  echo "ok: command"
+}
+
 check_licenses() {
   local name
   for name in LICENSE LICENSE-IBM-Plex LICENSE-MiTeX LICENSE-typst-assets; do
@@ -38,6 +51,8 @@ check_deb() {
   sudo apt-get install -yq "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
   check_licenses /usr/lib/md2pdf/licenses
   check_version /usr/bin/md2pdf-app
+  [ "$(command -v md2pdf)" = /usr/bin/md2pdf ] || die "md2pdf is not in PATH"
+  check_command md2pdf
 }
 
 # Not installed: this system is not one of those that use it.
@@ -46,12 +61,12 @@ check_rpm() {
     echo "skipped: no rpm to read $1"
     return
   fi
-  local files
+  local files program
   files=$(rpm -qlp "$1")
-  case "$files" in
-    */usr/bin/md2pdf-app*) echo "ok: $1" ;;
-    *) die "no program in $1" ;;
-  esac
+  for program in md2pdf md2pdf-app; do
+    grep -qx "/usr/bin/$program" <<<"$files" || die "no $program in $1"
+  done
+  echo "ok: $1"
 }
 
 check_dmg() {
@@ -64,15 +79,46 @@ check_dmg() {
   echo "ok: signature"
   check_licenses "$app/Contents/Resources/licenses"
   check_version "$app/Contents/MacOS/md2pdf-app"
+  check_command "$app/Contents/MacOS/md2pdf"
+}
+
+# The PATH of the user, as it is written: a new terminal reads it.
+user_path() {
+  powershell.exe -NoProfile -Command \
+    "(Get-Item HKCU:\\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')" |
+    tr -d '\r'
 }
 
 check_exe() {
-  local folder
+  local folder before after entry
+  before=$(user_path)
   # Without this, Git Bash takes /S for a path.
   MSYS_NO_PATHCONV=1 "$1" /S
   folder=$(cygpath -u "$LOCALAPPDATA")/md2pdf
   check_licenses "$folder/licenses"
   check_version "$folder/md2pdf-app.exe"
+  check_command "$folder/bin/md2pdf.exe"
+  if grep -aqi 'vcruntime140' "$folder/bin/md2pdf.exe"; then
+    die "the command needs the runtime of Visual C++"
+  fi
+
+  entry=$(cygpath -w "$folder/bin")
+  after=$(user_path)
+  case ";$after;" in
+    *";$entry;"*) echo "ok: in PATH" ;;
+    *) die "$entry is not in the PATH of the user: $after" ;;
+  esac
+  # Installed again, as an update does: nothing twice.
+  MSYS_NO_PATHCONV=1 "$1" /S
+  [ "$(user_path)" = "$after" ] || die "PATH changed again: $(user_path)"
+
+  # _?= makes it wait for the end; it then leaves its own file.
+  MSYS_NO_PATHCONV=1 "$folder/uninstall.exe" /S "_?=$(cygpath -w "$folder")"
+  [ ! -e "$folder/bin" ] || die "the command is still there"
+  # The semicolon that ends some PATH is the only thing that can go.
+  after=$(user_path)
+  [ "${after%;}" = "${before%;}" ] || die "PATH is '$after', not '$before'"
+  echo "ok: uninstalled"
 }
 
 for installer in "$@"; do

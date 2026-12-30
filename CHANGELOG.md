@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- The `md2pdf` command comes with the application. The installer of Windows adds it to
+  the `PATH`, the `.deb` and `.rpm` packages put it in `/usr/bin`, and a button of the
+  application installs it on macOS. The archives of the command alone stay.
+
 ## 0.6.1
 
 ### Added

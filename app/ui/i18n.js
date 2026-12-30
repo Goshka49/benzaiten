@@ -13,6 +13,14 @@ const EN = {
   notMarkdown: "This is not a Markdown file (.md, .markdown or .txt).",
   dismiss: "Dismiss",
 
+  "command.install": "Install the md2pdf command",
+  "command.install.about": "To use md2pdf in a terminal too. macOS can ask for your password.",
+  "command.replace": "Replace the installed md2pdf command",
+  "command.replace.about":
+    "Another md2pdf is in /usr/local/bin. The one of this application takes its place, and then follows its updates.",
+  "command.prompt": "md2pdf wants to install its command in /usr/local/bin.",
+  "command.installed": "The command is installed: open a terminal and type md2pdf.",
+
   document: "Document",
   change: "Change…",
   close: "Close the document",
@@ -102,6 +110,15 @@ const FR = {
     "Un seul document à la fois\u00a0: {name} est ouvert, les autres fichiers sont ignorés.",
   notMarkdown: "Ce n’est pas un fichier Markdown (.md, .markdown ou .txt).",
   dismiss: "Masquer",
+
+  "command.install": "Installer la commande md2pdf",
+  "command.install.about":
+    "Pour utiliser aussi md2pdf dans un terminal. macOS peut demander votre mot de passe.",
+  "command.replace": "Remplacer la commande md2pdf installée",
+  "command.replace.about":
+    "Un autre md2pdf se trouve dans /usr/local/bin. Celui de cette application prend sa place, puis suit ses mises à jour.",
+  "command.prompt": "md2pdf souhaite installer sa commande dans /usr/local/bin.",
+  "command.installed": "La commande est installée\u00a0: ouvrez un terminal et tapez md2pdf.",
 
   document: "Document",
   change: "Changer…",

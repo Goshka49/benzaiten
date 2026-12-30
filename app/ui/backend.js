@@ -14,6 +14,9 @@ export const closeDocument = () => core.invoke("close_document");
 export const exportPdf = (path) => core.invoke("export_pdf", { path });
 export const openFile = (path) => core.invoke("open_file", { path });
 export const showFile = (path) => core.invoke("show_file", { path });
+export const commandState = () => core.invoke("command_state");
+export const installCommand = (prompt, replace) =>
+  core.invoke("install_command", { prompt, replace });
 
 /** Address of the image of a page, counted from 0, with a width in pixels. */
 export const pageUrl = (version, page, width) =>

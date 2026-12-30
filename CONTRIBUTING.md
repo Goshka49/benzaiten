@@ -120,6 +120,9 @@ Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
 - `app/src/protocol.rs`: messages between the two, and to the interface.
 - `app/src/pages.rs`: pages of the preview, as images.
 - `app/src/commands.rs`: commands that the interface can call.
+- `app/src/command_link.rs`: link to the `md2pdf` command, that a button makes on macOS.
+- `app/src/path_variable.rs`, `app/windows/hooks.nsh`: folder of the command in the `PATH`,
+  for the installer of Windows.
 - `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that
   calls Rust, `i18n.js` holds the texts, `screens/` has one module per screen.
 - `app/tauri.conf.json`, `app/capabilities/`: window, content policy, installers, and

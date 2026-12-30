@@ -45,6 +45,11 @@ export function mount(root, context) {
   let exported = null;
   let exporting = false;
 
+  // The one of the terminal: `installed`, `missing`, `other`, or `null` without one to
+  // install.
+  let command = null;
+  let installing = false;
+
   // --- Without a document ---
 
   const openButton = button({
@@ -54,6 +59,9 @@ export function mount(root, context) {
     onclick: choose,
   });
   const emptyNotice = h("p", { class: "notice", role: "status" });
+  // Only on macOS: the installers of the other systems add the command.
+  const commandButton = button({ class: "small", text: " ", hidden: true, onclick: installCommand });
+  const commandResult = h("p", { role: "status" });
   const empty = h(
     "div",
     { class: "empty" },
@@ -67,7 +75,13 @@ export function mount(root, context) {
       h("p", { class: "about", text: t("emptyHint") }),
       emptyNotice,
     ),
-    h("p", { class: "version", text: context.version ? `md2pdf ${context.version}` : "" }),
+    h(
+      "div",
+      { class: "foot" },
+      commandButton,
+      commandResult,
+      h("p", { class: "version", text: context.version ? `md2pdf ${context.version}` : "" }),
+    ),
   );
 
   // --- With a document ---
@@ -226,6 +240,7 @@ export function mount(root, context) {
     document.title = "md2pdf";
     showParts();
     openButton.focus();
+    loadCommand();
     backend.closeDocument().catch((error) => tell(String(error)));
   }
 
@@ -241,6 +256,47 @@ export function mount(root, context) {
       form.setTemplates(context.templates);
     } catch (error) {
       tell(String(error));
+    }
+  }
+
+  // --- Command for the terminal ---
+
+  /** It can change outside of the application. */
+  async function loadCommand() {
+    if (file || installing) return;
+    try {
+      command = await backend.commandState();
+    } catch {
+      // Nothing to offer, and nothing that the user asked for.
+      command = null;
+    }
+    showCommand();
+  }
+
+  function showCommand() {
+    const replace = command === "other";
+    commandButton.hidden = !replace && command !== "missing";
+    setText(commandButton.firstChild, t(replace ? "command.replace" : "command.install"));
+    commandButton.title = t(replace ? "command.replace.about" : "command.install.about");
+    if (command !== "installed") setText(commandResult, "");
+  }
+
+  async function installCommand() {
+    if (installing) return;
+    installing = true;
+    tell("");
+    const focused = document.activeElement === commandButton;
+    try {
+      if (await backend.installCommand(t("command.prompt"), command === "other")) {
+        command = "installed";
+        showCommand();
+        setText(commandResult, t("command.installed"));
+        if (focused) openButton.focus();
+      }
+    } catch (error) {
+      tell(String(error));
+    } finally {
+      installing = false;
     }
   }
 
@@ -463,11 +519,13 @@ export function mount(root, context) {
 
   window.addEventListener("keydown", onKey);
   window.addEventListener("focus", loadTemplates);
+  window.addEventListener("focus", loadCommand);
   const listening = [backend.onPreview(receive), backend.onDrop(dropped)];
 
   leave = () => {
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("focus", loadTemplates);
+    window.removeEventListener("focus", loadCommand);
     listening.forEach((one) => one.then((stop) => stop()));
     clearTimeout(slow);
     clearTimeout(long);
@@ -480,6 +538,7 @@ export function mount(root, context) {
   messages.show([]);
   notice.hidden = true;
   if (context.problem) tell(context.problem);
+  loadCommand();
   // The events are only sent once, so the listeners come first.
   Promise.all(listening).then(
     () => context.file && !file && openDocument(context.file),
