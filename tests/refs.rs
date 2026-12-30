@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, Args};
 use clap::Parser as _;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, Args};
 use typst::layout::{Frame, FrameItem};
 
 struct Output {
@@ -58,7 +58,7 @@ fn render(template: &str, md: &str) -> Output {
     let input = dir.path().join("doc.md");
     fs::write(&input, md).unwrap();
     let args = [
-        Path::new("md2pdf"),
+        Path::new("benzaiten"),
         &input,
         Path::new("--template"),
         Path::new(template),
@@ -189,7 +189,7 @@ fn an_anchor_does_not_move_the_document() {
             let input = dir.path().join("doc.md");
             fs::write(&input, md).unwrap();
             let args = [
-                "md2pdf",
+                "benzaiten",
                 input.to_str().unwrap(),
                 "-l",
                 "en",
@@ -423,7 +423,7 @@ fn a_label_does_not_move_the_document() {
              ```math\n  z \\tag{{3}} {label}\n  ```\n\n[{link}](#a)\n\n# a\n"
         );
         fs::write(&input, md).unwrap();
-        let args = Args::parse_from(["md2pdf", input.to_str().unwrap(), "-l", "en"]);
+        let args = Args::parse_from(["benzaiten", input.to_str().unwrap(), "-l", "en"]);
         let doc = prepare(&args).unwrap();
         let doc = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
         let mut places = Vec::new();
@@ -445,12 +445,12 @@ fn references_of_formulas_are_links() {
     fs::write(&input, md).unwrap();
     for standard in ["a-2a,ua-1", "a-4"] {
         let args = [
-            "md2pdf",
+            "benzaiten",
             input.to_str().unwrap(),
             "--pdf-standard",
             standard,
         ];
-        md2pdf::run(Args::parse_from(args)).unwrap();
+        benzaiten::run(Args::parse_from(args)).unwrap();
     }
     fn has_link(frame: &Frame) -> bool {
         frame.items().any(|(_, item)| match item {
@@ -467,7 +467,7 @@ fn references_of_formulas_are_links() {
         (r"[$q \ref{a}$](https://a.example)", false),
     ] {
         fs::write(&input, format!("{text}\n\n$$x \\label{{a}}$$\n")).unwrap();
-        let doc = prepare(&Args::parse_from(["md2pdf", input.to_str().unwrap()])).unwrap();
+        let doc = prepare(&Args::parse_from(["benzaiten", input.to_str().unwrap()])).unwrap();
         let doc = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
         assert_eq!(
             doc.pages().iter().any(|p| has_link(&p.frame)),

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{anyhow, Context, Result};
-use md2pdf::meta::Value;
-use md2pdf::settings::{self, Schema};
-use md2pdf::template::{self, Asset, Draft};
+use benzaiten::meta::Value;
+use benzaiten::settings::{self, Schema};
+use benzaiten::template::{self, Asset, Draft};
 use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
@@ -170,7 +170,7 @@ impl State {
     fn of(draft: &Draft) -> Self {
         let (settings, error) = match draft.settings() {
             Ok(settings) => (Some(Json(Value::Map(settings.0))), None),
-            Err(err) => (None, Some(md2pdf::printable(&format!("{err:#}")))),
+            Err(err) => (None, Some(benzaiten::printable(&format!("{err:#}")))),
         };
         let text = |(name, text)| Text { name, text };
         Self {
@@ -253,7 +253,10 @@ impl Editor {
                     .notes
             }
         };
-        let notes = notes.iter().map(|note| md2pdf::printable(note)).collect();
+        let notes = notes
+            .iter()
+            .map(|note| benzaiten::printable(note))
+            .collect();
         let state = self.open(name)?;
         Ok(Created { state, notes })
     }
@@ -311,7 +314,7 @@ impl Editor {
     pub fn fonts(&self) -> Vec<String> {
         match &*lock(&self.draft) {
             Some(draft) => draft.fonts(),
-            None => md2pdf::compile::font_names(None),
+            None => benzaiten::compile::font_names(None),
         }
     }
 
@@ -324,7 +327,7 @@ impl Editor {
         let mut samples = lock(&self.samples);
         let folder = match &mut *samples {
             Some(folder) => folder,
-            none => none.insert(tempfile::Builder::new().prefix("md2pdf-").tempdir()?),
+            none => none.insert(tempfile::Builder::new().prefix("benzaiten-").tempdir()?),
         };
         let path = folder.path().join(format!("example-{lang}.md"));
         std::fs::write(&path, text).context("cannot write the example")?;

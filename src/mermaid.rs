@@ -202,7 +202,7 @@ impl Options {
         let background = self.background.clone().unwrap_or(dark);
         format!(
             // The image is written here so that an error about it gives this line.
-            "md2pdf-diagram(width => image(bytes(\"{}\"), format: \"svg\", width: width, \
+            "benzaiten-diagram(width => image(bytes(\"{}\"), format: \"svg\", width: width, \
              alt: \"{}\"), {}, {}, {}, {}, {})",
             crate::escape::escape_string(&drawing.svg),
             crate::escape::escape_string(&drawing.alt),
@@ -236,13 +236,13 @@ impl Options {
 
 /// Typst code that the diagrams need, before the template.
 ///
-/// `md2pdf-diagram` shows an image at the size where its text has the size
+/// `benzaiten-diagram` shows an image at the size where its text has the size
 /// `size`, or at the width asked, and never larger than the page. `picture`
 /// gives the image from its width, `across` and
 /// `down` are its dimensions, in heights of text. Some height is kept for a
 /// caption.
 pub fn head(_meta: &Metadata) -> String {
-    r#"#let md2pdf-diagram(picture, across, down, size, width, fill) = layout(area => {
+    r#"#let benzaiten-diagram(picture, across, down, size, width, fill) = layout(area => {
   let inset = if fill == none { 0pt } else { 8pt }
   let wide = if width in (none, auto) { across * size.to-absolute() } else {
     let width = width + 0% + 0pt

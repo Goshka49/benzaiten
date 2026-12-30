@@ -1,8 +1,8 @@
 //! Standards, attached files, sources and lists used together.
 
+use benzaiten::compile::Compiler;
+use benzaiten::{prepare, Args};
 use clap::Parser;
-use md2pdf::compile::Compiler;
-use md2pdf::{prepare, Args};
 
 const DOCUMENT: &str = "# T [@a]\n\n![](i.png \"View [@a, p. 6]\")\n\n\
     Table: Costs [@a]\n\n| a [@a] | $x$ |\n|---|---|\n| [](#b)[^1] | ~~c~~ |\n\n\
@@ -29,7 +29,7 @@ fn every_feature_follows_the_standards() {
                  lists: {{ bullets: [\"-\"], numbering: \"a)\", color: \"#1f5fa8\" }}\n---\n"
             );
             std::fs::write(&input, format!("{header}{DOCUMENT}")).unwrap();
-            let args = ["md2pdf", input.to_str().unwrap(), "-t", template];
+            let args = ["benzaiten", input.to_str().unwrap(), "-t", template];
             let document = prepare(&Args::parse_from(args)).unwrap();
             assert_eq!(document.attached, ["d.csv"]);
             let compiler = Compiler::new(&document, "doc.md");

@@ -27,7 +27,7 @@ impl Home {
         } else {
             ".config"
         };
-        self.0.path().join(folder).join("md2pdf")
+        self.0.path().join(folder).join("benzaiten")
     }
 
     /// Installs a template that brings only this Typst text.
@@ -36,7 +36,7 @@ impl Home {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_md2pdf"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_benzaiten"));
         command
             .current_dir(self.work())
             .env("HOME", self.0.path())
@@ -66,8 +66,8 @@ impl Home {
     fn complete(&self, words: &[&str]) -> Vec<String> {
         let out = self
             .command()
-            .env("MD2PDF_COMPLETE", "fish")
-            .args(["--", "md2pdf"])
+            .env("BENZAITEN_COMPLETE", "fish")
+            .args(["--", "benzaiten"])
             .args(words)
             .output()
             .unwrap();
@@ -155,16 +155,16 @@ fn a_new_template_with_a_simple_name_goes_to_the_storage_folder() {
 fn user_wide_settings_come_after_those_of_the_folder() {
     let home = Home::new();
     write_template(&home.storage().join("mine"), TWO_PAGES);
-    let settings = home.storage().join("md2pdf.yaml");
+    let settings = home.storage().join("benzaiten.yaml");
     // A path is relative to the storage folder.
     std::fs::write(&settings, "template: ./mine\n").unwrap();
     let out = home.ok(&["doc.md", "--dry-run"]);
     assert!(out.contains("(2 page(s))"), "{out}");
     // Settings of the folder without a template: both files count.
-    std::fs::write(home.work().join("md2pdf.yaml"), "author: A\n").unwrap();
+    std::fs::write(home.work().join("benzaiten.yaml"), "author: A\n").unwrap();
     let out = home.ok(&["doc.md", "--dry-run"]);
     assert!(out.contains("(2 page(s))"), "{out}");
-    std::fs::write(home.work().join("md2pdf.yaml"), "template: default\n").unwrap();
+    std::fs::write(home.work().join("benzaiten.yaml"), "template: default\n").unwrap();
     let out = home.ok(&["doc.md", "--dry-run"]);
     assert!(out.contains("(1 page(s))"), "{out}");
     std::fs::write(&settings, "a: [\n").unwrap();
@@ -198,7 +198,7 @@ fn completion_scripts_are_printed_for_every_shell() {
     let home = Home::new();
     for shell in ["bash", "elvish", "fish", "powershell", "zsh"] {
         let script = home.ok(&["--completions", shell]);
-        assert!(script.contains("MD2PDF_COMPLETE"), "{shell}: {script}");
+        assert!(script.contains("BENZAITEN_COMPLETE"), "{shell}: {script}");
     }
     let out = home.run(&["--completions", "other"]);
     assert_eq!(out.status.code(), Some(2));

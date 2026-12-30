@@ -28,7 +28,7 @@ impl Folder {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_md2pdf"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_benzaiten"));
         command
             .current_dir(self.0.path())
             .env("HOME", self.path("home"))
@@ -77,7 +77,7 @@ impl Folder {
 #[test]
 fn default_output_replaces_extension() {
     assert_eq!(
-        md2pdf::default_output(Path::new("a/b.md")),
+        benzaiten::default_output(Path::new("a/b.md")),
         Path::new("a/b.pdf")
     );
 }
@@ -85,14 +85,14 @@ fn default_output_replaces_extension() {
 #[test]
 fn default_output_appends_pdf_when_no_extension() {
     assert_eq!(
-        md2pdf::default_output(Path::new("a/b")),
+        benzaiten::default_output(Path::new("a/b")),
         Path::new("a/b.pdf")
     );
 }
 
 #[test]
 fn unknown_option_exits_with_2() {
-    let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .arg("--nope")
         .output()
         .unwrap();
@@ -103,7 +103,7 @@ fn unknown_option_exits_with_2() {
 
 #[test]
 fn missing_input_exits_with_1() {
-    let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .arg("no-such-file.md")
         .output()
         .unwrap();
@@ -119,7 +119,7 @@ fn dry_run_does_not_write_pdf() {
     let out = dir.path().join("out.pdf");
     std::fs::write(&input, "# T\n\ntext\n").unwrap();
 
-    let status = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let status = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .arg(&input)
         .arg("-o")
         .arg(&out)
@@ -139,7 +139,7 @@ fn output_never_overwrites_the_input() {
     // The same file, written in another way.
     std::fs::create_dir(dir.path().join("sub")).unwrap();
     for output in [input.clone(), dir.path().join("sub/../in.md")] {
-        let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
             .arg(&input)
             .arg("-o")
             .arg(&output)
@@ -311,7 +311,7 @@ fn a_failure_does_not_stop_the_other_files() {
 #[test]
 fn shared_settings_are_announced_once() {
     let folder = Folder::new(&[
-        ("md2pdf.yaml", "author: A\n"),
+        ("benzaiten.yaml", "author: A\n"),
         ("sub/a.md", "# A\n"),
         ("sub/b.md", "# B\n"),
     ]);
@@ -325,14 +325,18 @@ fn standard_input_and_output() {
     let folder = Folder::new(&[("a.md", "# A\n"), ("sub/x", "")]);
     fs::write(folder.path("a.png"), include_bytes!("fixtures/1x1.png")).unwrap();
     // Paths and settings are those of the current folder.
-    fs::write(folder.path("md2pdf.yaml"), "template: report\n").unwrap();
+    fs::write(folder.path("benzaiten.yaml"), "template: report\n").unwrap();
     let md = "# Été\n\n![](a.png)\n".as_bytes();
     let out = folder.pipe(&["-"], md);
     assert_eq!(out.code, Some(0), "{}", out.err);
     assert!(out.err.is_empty(), "{}", out.err);
     assert!(out.out.starts_with(b"%PDF-"));
     let default = folder.pipe(&["-", "-t", "default"], md);
-    assert_ne!(out.out.len(), default.out.len(), "md2pdf.yaml is not read");
+    assert_ne!(
+        out.out.len(),
+        default.out.len(),
+        "benzaiten.yaml is not read"
+    );
 
     let out = folder.pipe(&["-", "-o", "b.pdf"], md);
     assert_eq!(out.code, Some(0), "{}", out.err);
@@ -374,7 +378,7 @@ fn standard_input_has_the_limits_of_a_file() {
 #[test]
 fn only_the_pdf_goes_to_the_standard_output() {
     let folder = Folder::new(&[
-        ("md2pdf.yaml", "author: A\n"),
+        ("benzaiten.yaml", "author: A\n"),
         ("sub/a.md", "![](no.png)\n"),
     ]);
     let out = folder.run(&["sub/a.md", "-o", "-"]);
@@ -597,7 +601,7 @@ fn a_pdf_that_cannot_be_written_leaves_the_old_one() {
             .current_dir(folder.path(""))
             .env("HOME", folder.path("home"))
             .env_remove("XDG_CONFIG_HOME")
-            .args(["-c", &script, env!("CARGO_BIN_EXE_md2pdf")])
+            .args(["-c", &script, env!("CARGO_BIN_EXE_benzaiten")])
             .output()
             .unwrap()
     };

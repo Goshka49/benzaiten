@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
+use benzaiten::{prepare, Args};
 use clap::Parser;
-use md2pdf::{prepare, Args};
 use typst::layout::{Frame, FrameItem, Point};
 
 /// Texts of the document with their position and color.
@@ -27,8 +27,8 @@ fn texts(dir: &Path, header: &str, body: &str) -> Texts {
     }
     let input = dir.join("doc.md");
     std::fs::write(&input, format!("---\n{header}\n---\n{body}")).unwrap();
-    let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-    let pdf = md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+    let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+    let pdf = benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
     let mut out = Vec::new();
     for page in pdf.pages() {
         walk(&page.frame, Point::zero(), &mut out);
@@ -62,7 +62,7 @@ fn error(header: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("doc.md");
     std::fs::write(&input, format!("---\n{header}\n---\n- a\n")).unwrap();
-    let args = Args::parse_from(["md2pdf".as_ref(), input.as_os_str()]);
+    let args = Args::parse_from(["benzaiten".as_ref(), input.as_os_str()]);
     match prepare(&args) {
         Ok(doc) => doc.warnings.join("\n"),
         Err(error) => format!("{error:#}"),

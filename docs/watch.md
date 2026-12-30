@@ -1,7 +1,7 @@
 # Convert at each change: `--watch`
 
 ```bash
-md2pdf report.md --watch
+benzaiten report.md --watch
 ```
 
 The PDF is written, then written again each time a file of the document changes,
@@ -21,7 +21,7 @@ With several files, only those concerned by the change are converted again.
 
 - the Markdown files;
 - the images and the files that they use, even those that are missing for now;
-- the settings: header of the document, `md2pdf.yaml` of its folder, of the parent
+- the settings: header of the document, `benzaiten.yaml` of its folder, of the parent
   folders and of the storage folder, even if they appear later;
 - the template folder, without its hidden files, and the file of `--style`;
 - the pages (`cover`, `last-page`...) and the Typst files that they include.

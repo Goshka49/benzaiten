@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use benzaiten::{prepare, run, Args};
 use clap::Parser;
-use md2pdf::{prepare, run, Args};
 
 const W: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
      xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
@@ -112,7 +112,7 @@ fn word_with(dir: &Path, body: &str, styles: &str, header: &str) -> PathBuf {
 fn import(dir: &Path, model: &Path) -> (PathBuf, String) {
     let folder = dir.join("brand");
     run(Args::parse_from([
-        "md2pdf".as_ref(),
+        "benzaiten".as_ref(),
         "--new-template".as_ref(),
         folder.as_os_str(),
         "--from".as_ref(),
@@ -150,8 +150,8 @@ fn pages_of(dir: &Path, header: &str, body: &str) -> Vec<String> {
         format!("---\ntemplate: ./brand\nauthor: Ada\ndate: today\n{header}---\n{body}"),
     )
     .unwrap();
-    let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-    md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template)
+    let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+    benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template)
         .unwrap()
         .pages()
         .iter()
@@ -272,7 +272,7 @@ fn unusable_models_are_refused_without_leaving_a_folder() {
             std::fs::write(&file, "not a document").unwrap();
         }
         let err = run(Args::parse_from([
-            "md2pdf".as_ref(),
+            "benzaiten".as_ref(),
             "--new-template".as_ref(),
             folder.as_os_str(),
             "--from".as_ref(),
@@ -940,8 +940,8 @@ fn images_of_the_cover_are_described_or_decorative() {
         "---\ntemplate: ./brand\nauthor: Ada\nlang: en\n---\n# Plan\n\nText.\n",
     )
     .unwrap();
-    let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-    let pages = md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+    let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+    let pages = benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
     let options = typst_pdf::PdfOptions {
         standards: typst_pdf::PdfStandards::new(&[typst_pdf::PdfStandard::Ua_1]).unwrap(),
         ..Default::default()

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, Args};
 use clap::Parser as _;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, Args};
 use typst::layout::{Frame, FrameItem};
 use typst::visualize::ImageKind;
 
@@ -25,7 +25,7 @@ struct Output {
 fn render_in(dir: &Path, md: &str, options: &[&str]) -> Result<Output, String> {
     let input = dir.join("doc.md");
     fs::write(&input, md).unwrap();
-    let args = ["md2pdf", input.to_str().unwrap()];
+    let args = ["benzaiten", input.to_str().unwrap()];
     let args = Args::parse_from(args.iter().chain(options));
     let doc = prepare(&args).map_err(|e| format!("{e:#}"))?;
     let pages = compile_doc(&doc.source, &doc.access, &doc.template)

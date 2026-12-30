@@ -66,7 +66,7 @@ warning.
 
 ## Settings
 
-In the header of the document, `md2pdf.yaml` or `template.yaml`, everything is optional:
+In the header of the document, `benzaiten.yaml` or `template.yaml`, everything is optional:
 
 ```yaml
 figures:

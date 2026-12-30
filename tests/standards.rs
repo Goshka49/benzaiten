@@ -38,7 +38,7 @@ impl Folder {
     fn command(&self, md: &str, args: &[&str]) -> Command {
         std::fs::write(self.path("doc.md"), md).unwrap();
         let _ = std::fs::remove_file(self.path("doc.pdf"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_md2pdf"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_benzaiten"));
         command
             .current_dir(self.0.path())
             .env("HOME", self.0.path())
@@ -371,8 +371,8 @@ fn an_empty_text_makes_an_image_decorative() {
     let source = |md: &str| {
         std::fs::write(folder.path("doc.md"), md).unwrap();
         let input = folder.path("doc.md");
-        let args = <md2pdf::Args as clap::Parser>::parse_from([Path::new("md2pdf"), &input]);
-        md2pdf::prepare(&args).unwrap().source
+        let args = <benzaiten::Args as clap::Parser>::parse_from([Path::new("benzaiten"), &input]);
+        benzaiten::prepare(&args).unwrap().source
     };
     let artifact = "pdf.artifact(image(\"a.png\"))";
     assert!(source("![](a.png)\n").contains(artifact));

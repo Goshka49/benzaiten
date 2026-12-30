@@ -123,7 +123,7 @@ pub enum Report {
 
 /// Start of a frame. Some libraries of the engine print a warning, which can only
 /// be between two frames: what is not a frame is skipped.
-const MARK: &[u8; 8] = b"\0md2pdf\n";
+const MARK: &[u8; 11] = b"\0benzaiten\n";
 
 /// Longest text of a frame.
 const MAX_TEXT: u32 = 256 * 1024 * 1024;
@@ -220,12 +220,12 @@ mod tests {
     #[test]
     fn what_is_printed_between_two_frames_is_skipped() {
         let mut stream = b"Warning: one\n".to_vec();
-        write(&mut stream, &1, b"data\n\0md2pdf\n").unwrap();
+        write(&mut stream, &1, b"data\n\0benzaiten\n").unwrap();
         stream.extend(b"two \0md\0");
         write(&mut stream, &2, b"").unwrap();
         let mut from = &stream[..];
         let (first, data) = read::<u64>(&mut from).unwrap();
-        assert_eq!((first, &data[..]), (1, &b"data\n\0md2pdf\n"[..]));
+        assert_eq!((first, &data[..]), (1, &b"data\n\0benzaiten\n"[..]));
         assert_eq!(read::<u64>(&mut from).unwrap(), (2, Vec::new()));
         assert!(read::<u64>(&mut from).is_err());
         // A frame that is cut.

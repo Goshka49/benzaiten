@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use md2pdf::compile::{self, Compiler, PagedDocument};
-use md2pdf::watch::{self, Outputs, Stamps, Watcher};
-use md2pdf::{is_same_file, preview, printable, Document, Input, Options};
+use benzaiten::compile::{self, Compiler, PagedDocument};
+use benzaiten::watch::{self, Outputs, Stamps, Watcher};
+use benzaiten::{is_same_file, preview, printable, Document, Input, Options};
 
 use crate::lock;
 use crate::protocol::{self, Event, Fix, Level, Message, Order, Report, Request, Size, Step};
@@ -32,7 +32,7 @@ const PAINTERS: usize = 4;
 /// of the window is known. `version` is the one that the window has.
 pub fn run(version: Option<&str>) -> ! {
     if version != Some(VERSION) {
-        eprintln!("error: this is md2pdf-app {VERSION}, start the application again");
+        eprintln!("error: this is benzaiten-app {VERSION}, start the application again");
         exit(2);
     }
     // When there is no memory left, the system stops this process first.
@@ -142,7 +142,7 @@ impl Message {
 
     /// The fix comes from the engine, never from the text: a document that is
     /// quoted there could name another folder.
-    fn fixed(level: Level, text: &str, fix: Option<&md2pdf::Fix>) -> Self {
+    fn fixed(level: Level, text: &str, fix: Option<&benzaiten::Fix>) -> Self {
         // The options of the command line are buttons here.
         let text = match fix {
             Some(fix) => text.replacen(&fix.to_string(), "", usize::MAX),
@@ -155,19 +155,19 @@ impl Message {
         Self {
             level,
             text: printable(text),
-            fix: fix.and_then(md2pdf::Fix::for_click).and_then(Fix::from),
+            fix: fix.and_then(benzaiten::Fix::for_click).and_then(Fix::from),
         }
     }
 }
 
 impl Fix {
     /// `None` for a folder whose name cannot be shown as it is.
-    fn from(fix: md2pdf::Fix) -> Option<Self> {
+    fn from(fix: benzaiten::Fix) -> Option<Self> {
         Some(match fix {
-            md2pdf::Fix::Allow(folder) => Self::Allow {
+            benzaiten::Fix::Allow(folder) => Self::Allow {
                 folder: short(folder.to_str()?).to_string(),
             },
-            md2pdf::Fix::RemoteImages => Self::RemoteImages,
+            benzaiten::Fix::RemoteImages => Self::RemoteImages,
         })
     }
 }
@@ -345,7 +345,7 @@ impl Work {
             }
             Err(err) => {
                 self.ready = None;
-                let fix = md2pdf::Fix::of(&err);
+                let fix = benzaiten::Fix::of(&err);
                 let text = format!("{err:#}");
                 messages.insert(0, Message::fixed(Level::Error, &text, fix.as_ref()));
                 Err(messages)

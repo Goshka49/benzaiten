@@ -16,7 +16,8 @@ use super::xml::clean;
 use crate::compile::{substitute, Fonts};
 use crate::escape::{escape_string, escape_text};
 
-const FOLDER_NOTE: &str = "// Created by md2pdf from an office document. This file can be edited:
+const FOLDER_NOTE: &str =
+    "// Created by Benzaiten from an office document. This file can be edited:
 // fields such as title are written between two dollar signs, and each document
 // fills them in.
 ";
@@ -772,7 +773,7 @@ fn with_fallback(font: &str) -> Vec<String> {
     ];
     let sans = name.contains("sans") || !serif.iter().any(|s| name.contains(s));
     if fonts.len() == 1 && sans {
-        // Shipped with md2pdf.
+        // Shipped with Benzaiten.
         fonts.push("IBM Plex Sans".to_string());
     }
     fonts.dedup();
@@ -1572,9 +1573,9 @@ fn settings(
     notes: &mut Vec<String>,
 ) -> String {
     let mut out = String::from(
-        "# md2pdf template created from an office document. Every setting can be changed\n\
+        "# Benzaiten template created from an office document. Every setting can be changed\n\
          # here, or in the header of a document. docs/templates.md, in the\n\
-         # repository of md2pdf, lists them all.\n\n",
+         # repository of Benzaiten, lists them all.\n\n",
     );
     let mut line = |key: &str, value: String| {
         let _ = writeln!(out, "{key}: {value}");

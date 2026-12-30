@@ -449,7 +449,7 @@ mod tests {
                 "docs/a.md",
                 "---\nlogo: logo.png\ncover: {content: cover.md}\n---\n",
             ),
-            ("md2pdf.yaml", "last-page: end.pdf\ntemplate: ./house\n"),
+            ("benzaiten.yaml", "last-page: end.pdf\ntemplate: ./house\n"),
             ("house/template.yaml", "footer: foot.typ\n"),
             ("house/fonts/a.ttf", ""),
             ("house/.git/config", ""),
@@ -457,16 +457,16 @@ mod tests {
         assert_eq!(
             sources(&root, &Options::default()),
             [
+                "benzaiten.yaml",
                 "docs/a.md",
+                "docs/benzaiten.yaml",
                 "docs/cover.md",
                 "docs/logo.png",
-                "docs/md2pdf.yaml",
                 "end.pdf",
                 "house",
                 "house/fonts/a.ttf",
                 "house/foot.typ",
                 "house/template.yaml",
-                "md2pdf.yaml",
             ]
         );
     }

@@ -1613,7 +1613,7 @@ impl<'e> Builder<'e> {
             "sub" => self.style(Tag::Style("sub"), inline),
             "sup" => self.style(Tag::Style("super"), inline),
             "small" => self.style(Tag::Style("text(0.85em)"), inline),
-            "kbd" => self.style(Tag::Style("md2pdf-kbd"), inline),
+            "kbd" => self.style(Tag::Style("benzaiten-kbd"), inline),
             "a" => {
                 // A link has no other link inside.
                 if let Some(place) = self.find(&["a"]) {

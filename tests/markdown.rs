@@ -5,10 +5,10 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use benzaiten::compile::{compile_doc, Compiler};
+use benzaiten::convert::{convert, ConvertOptions, ConvertResult};
+use benzaiten::{prepare, Args, Document};
 use clap::Parser as _;
-use md2pdf::compile::{compile_doc, Compiler};
-use md2pdf::convert::{convert, ConvertOptions, ConvertResult};
-use md2pdf::{prepare, Args, Document};
 use typst::layout::{Frame, FrameItem};
 
 const PNG: &[u8] = include_bytes!("fixtures/1x1.png");
@@ -35,7 +35,7 @@ fn body(md: &str) -> String {
 fn document(dir: &Path, md: &str) -> Document {
     let input = dir.join("doc.md");
     fs::write(&input, md).unwrap();
-    prepare(&Args::parse_from([Path::new("md2pdf"), &input])).unwrap()
+    prepare(&Args::parse_from([Path::new("benzaiten"), &input])).unwrap()
 }
 
 /// Text of the pages, and warnings.
@@ -77,10 +77,13 @@ fn alerts_have_their_kind() {
     for kind in ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"] {
         assert_eq!(
             body(&format!("> [!{kind}]\n> a **b**\n>\n> - c")),
-            format!("#md2pdf-alert(\"{}\")[a *b*\n\n- c]\n", kind.to_lowercase())
+            format!(
+                "#benzaiten-alert(\"{}\")[a *b*\n\n- c]\n",
+                kind.to_lowercase()
+            )
         );
     }
-    assert_eq!(body("> [!note]\n> a"), "#md2pdf-alert(\"note\")[a]\n");
+    assert_eq!(body("> [!note]\n> a"), "#benzaiten-alert(\"note\")[a]\n");
     assert!(body("> [!OTHER]\n> a").starts_with("#quote(block: true)["));
     assert!(body("> [!NOTE] a").starts_with("#quote(block: true)["));
 }
@@ -143,7 +146,7 @@ fn styles() {
         ("<small>a</small>", "#text(0.85em)[a]"),
         (
             "<kbd>Ctrl</kbd> <kbd>C</kbd>",
-            "#md2pdf-kbd[Ctrl] #md2pdf-kbd[C]",
+            "#benzaiten-kbd[Ctrl] #benzaiten-kbd[C]",
         ),
         ("<code>a &lt; **b**</code>", "`a < b`"),
         ("<B>a</B><BR/>b", "*a*\\\nb"),
@@ -160,17 +163,17 @@ fn details_hold_markdown() {
               <details><summary>In</summary>b</details>\n\n</details>\n\nend";
     assert_eq!(
         body(md),
-        "#md2pdf-details([More *info*])[== T\n\n- a\n\n```sh\nx\n```\n\n\
-         #md2pdf-details([In])[b]]\n\nend\n"
+        "#benzaiten-details([More *info*])[== T\n\n- a\n\n```sh\nx\n```\n\n\
+         #benzaiten-details([In])[b]]\n\nend\n"
     );
     assert_eq!(
         body("<details>\na\n</details>"),
-        "#md2pdf-details(none)[a]\n"
+        "#benzaiten-details(none)[a]\n"
     );
     // A heading in the summary, in Markdown too.
     for summary in ["<h3>S</h3>", "\n\n### S\n\n"] {
         let md = format!("<details><summary>{summary}</summary>\n\na\n\n</details>");
-        assert_eq!(body(&md), "#md2pdf-details([*S*])[a]\n");
+        assert_eq!(body(&md), "#benzaiten-details([*S*])[a]\n");
     }
 }
 
@@ -313,7 +316,7 @@ fn images_in_html() {
 #[test]
 fn tables() {
     let table = body("<table>\n<thead><tr><th>A</th><th align=\"right\">B</th></tr></thead>\n<tbody>\n<tr><td>1</td><td>\n\n- **2**\n\n</td></tr></tbody></table>");
-    assert!(table.contains("#md2pdf-table((([A], [1]), ([B], [#strong[2];]),), table(\n  columns: 2,\n  table.header([A], table.cell(align: right)[B]),\n  [1], [- *2*],\n))"), "{table}");
+    assert!(table.contains("#benzaiten-table((([A], [1]), ([B], [#strong[2];]),), table(\n  columns: 2,\n  table.header([A], table.cell(align: right)[B]),\n  [1], [- *2*],\n))"), "{table}");
     let merged = body("<table><caption>C</caption><tr><th colspan=2>A</th></tr><tr><td rowspan=5>1<td>2<tr><td>3</table>");
     assert!(
         merged.contains(

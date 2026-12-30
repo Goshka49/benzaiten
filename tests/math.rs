@@ -5,9 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, run, Args};
 use clap::Parser as _;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, run, Args};
 use typst::layout::{Frame, FrameItem};
 
 struct Output {
@@ -18,11 +18,11 @@ struct Output {
 
 impl Output {
     fn formulas(&self) -> usize {
-        self.source.matches("#md2pdf-math(").count()
+        self.source.matches("#benzaiten-math(").count()
     }
 
     fn displayed(&self) -> usize {
-        self.source.matches("#md2pdf-math(block: true").count()
+        self.source.matches("#benzaiten-math(block: true").count()
     }
 }
 
@@ -33,7 +33,7 @@ fn render_with(md: &str, options: &[&str]) -> Output {
     let input = dir.path().join("doc.md");
     fs::write(&input, md).unwrap();
     let options = options.iter().map(Path::new);
-    let args = Args::parse_from([Path::new("md2pdf"), &input].into_iter().chain(options));
+    let args = Args::parse_from([Path::new("benzaiten"), &input].into_iter().chain(options));
     let doc = prepare(&args).unwrap_or_else(|e| panic!("{md}: {e:#}"));
     let pages = compile_doc(&doc.source, &doc.access, &doc.template)
         .unwrap_or_else(|e| panic!("{md}: {e:#}"));
@@ -343,7 +343,7 @@ fn a_formula_keeps_its_source() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("doc.md");
     fs::write(&input, "$$\\frac{a}{b} +\n\"c\"$$").unwrap();
-    let args = Args::parse_from([Path::new("md2pdf"), &input]);
+    let args = Args::parse_from([Path::new("benzaiten"), &input]);
     let doc = prepare(&args).unwrap();
     assert!(
         doc.source.contains(r#", "\\frac{a}{b} + \"c\"");"#),
@@ -451,7 +451,7 @@ fn macros_are_the_same_at_each_pass() {
               ```\ncode\n```\n\n[](#t) $\\a$ $\\def\\a{3}$ $\\a$\n\n<a id=t></a>\n\n\
               Table: $\\a$\n\n| $\\a$ |\n|---|\n| $\\def\\a{4} \\a$ |\n";
     let codes = |source: &str| -> Vec<String> {
-        let calls = source.split("#md2pdf-math(block: false, \"").skip(1);
+        let calls = source.split("#benzaiten-math(block: false, \"").skip(1);
         calls.map(|call| call[..1].to_string()).collect()
     };
     let out = render(md);
@@ -491,12 +491,12 @@ fn definitions_leave_nothing() {
 fn macros_of_the_settings() {
     let dir = tempfile::tempdir().unwrap();
     let config = "math:\n  macros:\n    foo: '\\mathbf{#1}'\n    \\bar: z\n    nope: a\n";
-    fs::write(dir.path().join("md2pdf.yaml"), config).unwrap();
+    fs::write(dir.path().join("benzaiten.yaml"), config).unwrap();
     let input = dir.path().join("doc.md");
     let md = "---\nmath: { size: 12pt, macros: { nope: b, more: '\\foo{c}' } }\n---\n\n\
               $\\foo{x}$ $\\bar$ $\\nope$ $\\more$";
     fs::write(&input, md).unwrap();
-    let doc = prepare(&Args::parse_from([Path::new("md2pdf"), &input])).unwrap();
+    let doc = prepare(&Args::parse_from([Path::new("benzaiten"), &input])).unwrap();
     assert_eq!(doc.warnings, [""; 0]);
     for alt in [r"\\mathbf{x}", "z", "b", r"\\mathbf{c}"] {
         assert!(doc.source.contains(&format!("\"{alt}\");")), "{alt}");

@@ -10,7 +10,7 @@ impl<'e> TypstWriter<'_, 'e> {
         let mut depth = 0;
         let outer = self.anchors.replace(String::new());
         self.tables += 1;
-        // `md2pdf-table` splits the long words of the other tables.
+        // `benzaiten-table` splits the long words of the other tables.
         let merges = |(event, _): &Item| matches!(event, Event::Start(Tag::Cell(cell)) if cell.columns > 1 || cell.rows != 1);
         let nested = self.tables > 1;
         let merged = it.content().iter().any(merges);
@@ -148,7 +148,7 @@ impl<'e> TypstWriter<'_, 'e> {
             if grid.merged {
                 table
             } else {
-                format!("md2pdf-table({words}, {table}{sizes}{split})")
+                format!("benzaiten-table({words}, {table}{sizes}{split})")
             }
         };
         self.orient(layout.wide);

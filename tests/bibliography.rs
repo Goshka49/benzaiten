@@ -7,9 +7,9 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, Args};
 use clap::Parser as _;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, Args};
 use typst::foundations::Repr as _;
 use typst::introspection::Tag;
 use typst::layout::{Frame, FrameItem};
@@ -117,7 +117,7 @@ fn folder(sources: &str) -> tempfile::TempDir {
 }
 
 fn run(dir: &Path, files: &[&str], options: &[&str]) -> anyhow::Result<Output> {
-    let mut args = vec!["md2pdf".to_string()];
+    let mut args = vec!["benzaiten".to_string()];
     args.extend(options.iter().map(|option| option.to_string()));
     args.extend(files.iter().map(|f| dir.join(f).display().to_string()));
     let document = prepare(&Args::parse_from(args))?;
@@ -829,7 +829,7 @@ fn a_change_of_the_sources_makes_a_new_pdf() {
     let dir = folder("@book{a, title = {First}}");
     let doc = "---\nbibliography:\n  files: [s.bib]\n---\n[@a]\n";
     fs::write(dir.path().join("doc.md"), doc).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .current_dir(dir.path())
         .env("HOME", dir.path())
         .env("APPDATA", dir.path())

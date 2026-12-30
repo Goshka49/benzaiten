@@ -1,6 +1,6 @@
 # Markdown
 
-What md2pdf reads in a Markdown file, and how to control the layout.
+What Benzaiten reads in a Markdown file, and how to control the layout.
 
 - [Supported Markdown](#supported-markdown)
 - [Alerts](#alerts)

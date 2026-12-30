@@ -315,12 +315,10 @@ input[type="checkbox"] {
   text-align: center;
 }
 
-.frame > .icon {
-  width: 52px;
-  height: 52px;
+.frame > .logo {
+  width: 112px;
+  height: 112px;
   margin-bottom: 18px;
-  color: var(--muted);
-  stroke-width: 0.7;
 }
 
 .frame h1 {
@@ -351,10 +349,6 @@ input[type="checkbox"] {
   border-color: var(--focus);
   border-style: solid;
   background: var(--tint);
-}
-
-.empty.over .frame > .icon {
-  color: var(--focus);
 }
 
 .foot {

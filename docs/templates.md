@@ -30,8 +30,8 @@ The [desktop application](app.md#choose-a-template) lists the same templates.
 ## Create your company template
 
 ```bash
-md2pdf --new-template my-brand
-md2pdf document.md --template my-brand
+benzaiten --new-template my-brand
+benzaiten document.md --template my-brand
 ```
 
 The [desktop application](app.md#create-and-change-your-templates) creates and changes
@@ -69,7 +69,7 @@ page (`last-page.md`). No code is needed: see the [keys](#keys-of-a-template).
 | `alerts`, `elements` | Look of the alerts, `<details>` and `<kbd>` ([details](#alerts-and-small-elements)). |
 | `labels` | Fixed texts (see [Language](settings.md#language)). |
 
-They also work in `md2pdf.yaml` or in the header of a document, which takes precedence
+They also work in `benzaiten.yaml` or in the header of a document, which takes precedence
 over the template.
 
 The `report` template uses all of them. The `default` template uses those of the text,
@@ -97,8 +97,8 @@ The kinds are `note`, `tip`, `important`, `warning` and `caution`. `background`,
 ## Start from a Word or LibreOffice document
 
 ```bash
-md2pdf --new-template my-brand --from "Company template.dotx"
-md2pdf document.md --template my-brand
+benzaiten --new-template my-brand --from "Company template.dotx"
+benzaiten document.md --template my-brand
 ```
 
 `--from` reads a `.docx`, `.dotx`, `.odt` or `.ott` file, without Word or

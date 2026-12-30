@@ -127,7 +127,7 @@ fn encode(text: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    const BIN: &str = r"C:\Users\Zoé\AppData\Local\md2pdf\bin";
+    const BIN: &str = r"C:\Users\Zoé\AppData\Local\Benzaiten\bin";
 
     #[test]
     fn a_folder_goes_at_the_end() {

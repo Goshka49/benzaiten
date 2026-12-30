@@ -60,7 +60,7 @@ jobs:
       - name: Store the archives
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: md2pdf
+          name: benzaiten
           path: dist/
           if-no-files-found: error
           compression-level: 0
@@ -94,13 +94,13 @@ jobs:
       - name: Get the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: md2pdf
+          name: benzaiten
           path: dist/
 
       - name: Run the program
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: bash scripts/smoke-test.sh dist/md2pdf-*-"$PLATFORM".*
+        run: bash scripts/smoke-test.sh dist/benzaiten-*-"$PLATFORM".*
 
   # The installers need the tools of their system: no cross-compilation here.
   app:
@@ -142,12 +142,12 @@ jobs:
         run: bash scripts/build-app.sh "$TARGET"
 
       - name: Install and run the application
-        run: bash scripts/smoke-test-app.sh dist/md2pdf-app-*
+        run: bash scripts/smoke-test-app.sh dist/benzaiten-app-*
 
       - name: Store the installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: md2pdf-app-${{ matrix.platform }}
+          name: benzaiten-app-${{ matrix.platform }}
           path: dist/
           if-no-files-found: error
           compression-level: 0
@@ -171,13 +171,13 @@ jobs:
       - name: Get the archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: md2pdf
+          name: benzaiten
           path: dist/
 
       - name: Get the installers
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: md2pdf-app-*
+          pattern: benzaiten-app-*
           merge-multiple: true
           path: dist/
 
@@ -186,7 +186,7 @@ jobs:
         run: |
           cd dist
           sha256sum --check --quiet SHA256SUMS
-          sha256sum md2pdf-app-* >>SHA256SUMS
+          sha256sum benzaiten-app-* >>SHA256SUMS
 
       # The release stays a draft until all its files are there. This can run
       # again on a draft, but never on a published release: people may already
@@ -233,7 +233,7 @@ jobs:
         if: ${{ !github.event.repository.private }}
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/md2pdf-*
+          subject-path: dist/benzaiten-*
 
       # The files that an earlier run left in the draft are replaced.
       - name: Publish the release
@@ -242,5 +242,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release upload "$TAG" dist/md2pdf-* dist/SHA256SUMS --clobber
+          gh release upload "$TAG" dist/benzaiten-* dist/SHA256SUMS --clobber
           gh release edit "$TAG" --draft=false

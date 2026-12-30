@@ -1,5 +1,5 @@
 // Building blocks of the files created from a Word or LibreOffice document by
-// `md2pdf --new-template <FOLDER> --from <FILE>`.
+// `benzaiten --new-template <FOLDER> --from <FILE>`.
 
 // Line heights and spaces as an office suite computes them.
 #let layout(body, ..look) = {

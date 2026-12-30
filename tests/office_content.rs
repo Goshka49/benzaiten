@@ -5,8 +5,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
+use benzaiten::{prepare, Args};
 use clap::Parser;
-use md2pdf::{prepare, Args};
 
 const W: &str = "xmlns:w=\"w\" xmlns:r=\"r\" xmlns:v=\"v\" xmlns:wp=\"wp\" xmlns:a=\"a\" \
      xmlns:wps=\"wps\" xmlns:wpg=\"wpg\" xmlns:wpc=\"wpc\" xmlns:mc=\"mc\" xmlns:m=\"m\" \
@@ -37,7 +37,7 @@ struct Import {
 
 impl Import {
     fn new(dir: tempfile::TempDir, model: &str) -> Self {
-        let output = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        let output = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
             .args(["--new-template", "./brand", "--from", model])
             .current_dir(&dir)
             .output()
@@ -148,8 +148,8 @@ impl Import {
         }
         let input = self.dir.path().join("doc.md");
         std::fs::write(&input, "---\ntemplate: ./brand\n---\n# Plan\n\n## A\n").unwrap();
-        let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-        let pdf = md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+        let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+        let pdf = benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
         let mut text = String::new();
         walk(&pdf.pages()[0].frame, &mut text);
         // The space of a list item is a wide one.

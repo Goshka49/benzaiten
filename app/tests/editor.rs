@@ -6,10 +6,10 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use md2pdf::meta::Value;
-use md2pdf_app::editor::{Editor, From, Json};
-use md2pdf_app::protocol::{Request, Step};
-use md2pdf_app::worker::{Program, Worker};
+use benzaiten::meta::Value;
+use benzaiten_app::editor::{Editor, From, Json};
+use benzaiten_app::protocol::{Request, Step};
+use benzaiten_app::worker::{Program, Worker};
 
 fn text(value: &str) -> Json {
     Json(Value::Text(value.to_string()))
@@ -30,7 +30,7 @@ fn a_new_template_is_created_changed_and_seen() {
 
     // The example with the working copy, which changes by itself.
     let (sender, events) = mpsc::channel();
-    let program = Program::engine(env!("CARGO_BIN_EXE_md2pdf-app").into());
+    let program = Program::engine(env!("CARGO_BIN_EXE_benzaiten-app").into());
     let worker = Worker::new(program, move |event| {
         let _ = sender.send(event);
     });
@@ -78,7 +78,7 @@ fn a_new_template_is_created_changed_and_seen() {
     fs::write(&model, "x").unwrap();
     let from = From::Office { path: model };
     assert!(editor.create("model", Some(from)).is_err());
-    let names = md2pdf::template::available();
+    let names = benzaiten::template::available();
     assert!(!names.iter().any(|(name, _)| name == "model"));
     editor.clear();
 }

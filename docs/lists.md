@@ -1,7 +1,7 @@
 # Lists
 
 The `lists` setting changes the look of bulleted and numbered lists. It works with
-every template, in `template.yaml`, in `md2pdf.yaml` or in the header of a document.
+every template, in `template.yaml`, in `benzaiten.yaml` or in the header of a document.
 
 ```yaml
 lists:

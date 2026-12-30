@@ -1,14 +1,14 @@
 //! Formulas, diagrams, references, merge and settings used together.
 
+use benzaiten::compile::Compiler;
+use benzaiten::{prepare, Args};
 use clap::Parser;
-use md2pdf::compile::Compiler;
-use md2pdf::{prepare, Args};
 use std::ffi::OsString;
 use std::path::Path;
 
 /// Typst source and warnings of the conversion, layout included.
 fn convert(dir: &Path, options: &[&str], files: &[(&str, &str)]) -> (String, Vec<String>) {
-    let mut args = vec![OsString::from("md2pdf")];
+    let mut args = vec![OsString::from("benzaiten")];
     args.extend(options.iter().map(OsString::from));
     for (name, text) in files {
         std::fs::write(dir.join(name), text).unwrap();
@@ -68,7 +68,7 @@ fn a_field_of_a_cover_is_not_a_formula() {
         ("_cover.md", "# $title$\n\n$date$\n"),
     ];
     let (source, _) = convert(dir.path(), &["-t", "report"], &files);
-    assert_eq!(source.matches("#md2pdf-math(").count(), 1, "{source}");
+    assert_eq!(source.matches("#benzaiten-math(").count(), 1, "{source}");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn values_of_the_merge_setting_are_checked() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.md");
     std::fs::write(&file, "---\nmerge: { page-break: maybe }\n---\n\nA\n").unwrap();
-    let args = Args::parse_from([OsString::from("md2pdf"), file.into()]);
+    let args = Args::parse_from([OsString::from("benzaiten"), file.into()]);
     let error = format!("{:#}", prepare(&args).err().unwrap());
     assert!(error.contains("merge.page-break"), "{error}");
 }

@@ -20,10 +20,10 @@ fn convert(dir: &Path, md: &str, options: &[&str]) -> (bool, String) {
     let mut command = if cfg!(unix) {
         let mut shell = Command::new("sh");
         let run = "ulimit -v 4000000 2>/dev/null; exec \"$0\" \"$@\"";
-        shell.args(["-c", run, env!("CARGO_BIN_EXE_md2pdf")]);
+        shell.args(["-c", run, env!("CARGO_BIN_EXE_benzaiten")]);
         shell
     } else {
-        Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        Command::new(env!("CARGO_BIN_EXE_benzaiten"))
     };
     let log = std::fs::File::create(dir.join("log.txt")).unwrap();
     let mut child = command

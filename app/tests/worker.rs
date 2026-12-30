@@ -6,14 +6,14 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use md2pdf_app::protocol::{self, Event, Fix, Level, Message, Order, Report, Request, Step};
-use md2pdf_app::worker::{Program, Worker};
+use benzaiten_app::protocol::{self, Event, Fix, Level, Message, Order, Report, Request, Step};
+use benzaiten_app::worker::{Program, Worker};
 
 /// Far less than the slow template needs, and enough for a busy machine.
 const SOON: Duration = Duration::from_secs(30);
 
 fn program() -> Program {
-    Program::engine(env!("CARGO_BIN_EXE_md2pdf-app").into())
+    Program::engine(env!("CARGO_BIN_EXE_benzaiten-app").into())
 }
 
 struct Bench {

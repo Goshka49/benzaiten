@@ -1,5 +1,5 @@
-//! Desktop application of md2pdf. The interface is in `ui/`, the engine in the
-//! `md2pdf` library.
+//! Desktop application of Benzaiten. The interface is in `ui/`, the engine in the
+//! `benzaiten` library.
 
 // No terminal next to the window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -9,12 +9,12 @@ mod pages;
 
 use std::path::PathBuf;
 
-use commands::Session;
-use md2pdf_app::editor::Editor;
-use md2pdf_app::engine;
+use benzaiten_app::editor::Editor;
+use benzaiten_app::engine;
 #[cfg(windows)]
-use md2pdf_app::path_variable;
-use md2pdf_app::worker::{Program, Worker};
+use benzaiten_app::path_variable;
+use benzaiten_app::worker::{Program, Worker};
+use commands::Session;
 use serde_json::json;
 use tauri::{DragDropEvent, Emitter, Manager, RunEvent, UriSchemeResponder, WindowEvent};
 
@@ -23,7 +23,7 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
     if first.as_ref().is_some_and(|arg| arg == "--version") {
-        println!("md2pdf-app {}", env!("CARGO_PKG_VERSION"));
+        println!("benzaiten-app {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     if first.as_ref().is_some_and(|arg| arg == engine::ARGUMENT) {
@@ -139,7 +139,7 @@ fn quit_like_close(app: &tauri::App) -> tauri::Result<()> {
         if let Some(quit) = first.items()?.last() {
             first.remove(quit)?;
         }
-        let quit = MenuItem::with_id(app, "quit", "Quit md2pdf", true, Some("Cmd+Q"))?;
+        let quit = MenuItem::with_id(app, "quit", "Quit Benzaiten", true, Some("Cmd+Q"))?;
         first.append(&quit)?;
     }
     app.set_menu(menu)?;

@@ -63,7 +63,7 @@ export function mount(root, context) {
 
   function showHome(focused) {
     clear();
-    document.title = "md2pdf";
+    document.title = "Benzaiten";
     home = homeView({
       context,
       pick,
@@ -94,7 +94,7 @@ export function mount(root, context) {
     clear();
     const { name, folder } = session.state();
     shown = session.state();
-    document.title = `${name} - md2pdf`;
+    document.title = `${name} - Benzaiten`;
     // The working copy is not a place that the user knows.
     const clean = (text) => text.split(`${folder}/`).join("").split(`${folder}\\`).join("");
     preview = previewArea({

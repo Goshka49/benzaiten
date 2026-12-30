@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-const APP: &str = "md2pdf";
+const APP: &str = "benzaiten";
 
 /// Storage folders, the main one first: the only one that is written to.
 fn folders() -> Vec<PathBuf> {
@@ -55,18 +55,18 @@ mod tests {
         let home = ("HOME", "/home/a");
         assert_eq!(
             folders("linux", &[home]),
-            paths(&["/home/a/.config/md2pdf"])
+            paths(&["/home/a/.config/benzaiten"])
         );
         assert_eq!(
             folders("macos", &[home]),
             paths(&[
-                "/home/a/Library/Application Support/md2pdf",
-                "/home/a/.config/md2pdf"
+                "/home/a/Library/Application Support/benzaiten",
+                "/home/a/.config/benzaiten"
             ])
         );
         assert_eq!(
             folders("windows", &[home, ("APPDATA", "/Roaming")]),
-            paths(&["/Roaming/md2pdf"])
+            paths(&["/Roaming/benzaiten"])
         );
         assert!(folders("linux", &[]).is_empty());
     }
@@ -76,12 +76,12 @@ mod tests {
         let home = ("HOME", "/home/a");
         assert_eq!(
             folders("linux", &[home, ("XDG_CONFIG_HOME", "/conf")]),
-            paths(&["/conf/md2pdf"])
+            paths(&["/conf/benzaiten"])
         );
         for ignored in ["", "conf"] {
             assert_eq!(
                 folders("linux", &[home, ("XDG_CONFIG_HOME", ignored)]),
-                paths(&["/home/a/.config/md2pdf"])
+                paths(&["/home/a/.config/benzaiten"])
             );
         }
     }

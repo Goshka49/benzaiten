@@ -1,23 +1,23 @@
 # PDF standards: archiving and accessibility
 
-md2pdf can make PDF files that follow a standard:
+Benzaiten can make PDF files that follow a standard:
 
 - PDF/A keeps a document readable for a long time. Archives and administrations ask for it.
 - PDF/UA-1 makes it usable with a screen reader and other assistive tools.
 
 ```bash
-md2pdf --pdf-standard a-2b report.md
-md2pdf --pdf-standard a-2a,ua-1 report.md    # both
+benzaiten --pdf-standard a-2b report.md
+benzaiten --pdf-standard a-2a,ua-1 report.md    # both
 ```
 
-The same in the header of the document, in `md2pdf.yaml` or in a template:
+The same in the header of the document, in `benzaiten.yaml` or in a template:
 
 ```yaml
 pdf-standard: [a-2a, ua-1]     # or one name: a-2b
 ```
 
 The command line replaces the setting, and `--pdf-standard none` removes it. When the PDF
-cannot follow the standard, md2pdf gives the reasons, with their line, and writes nothing.
+cannot follow the standard, Benzaiten gives the reasons, with their line, and writes nothing.
 `--dry-run` checks this too.
 
 - [Which one to choose](#which-one-to-choose)
@@ -46,13 +46,13 @@ Other spellings are accepted, such as `PDF/A-2b`. A PDF follows only one PDF/A s
 An ordinary document needs no change for PDF/A. PDF/UA-1 asks more of its author:
 
 - a title: `# My title` at the start, or `title` in the header;
-- headings in order: `###` comes after `##`, not just after `#`. md2pdf refuses a heading
+- headings in order: `###` comes after `##`, not just after `#`. Benzaiten refuses a heading
   that skips a level, and does not change it: only the author knows which level is right;
 - a text for each image that means something;
 - no text both underlined and struck through, such as a link in `~~...~~`;
 - no link in the header or the footer.
 
-md2pdf does the rest: formulas are described by their LaTeX source, and diagrams by their
+Benzaiten does the rest: formulas are described by their LaTeX source, and diagrams by their
 `accTitle`, `accDescr` or title, or else by their labels. Logos, backgrounds and drawings of
 the templates are marked as decorations.
 
@@ -72,7 +72,7 @@ In a template written in Typst, use `image("chart.png", alt: "...")`, or
 ### PDF files
 
 An image, a cover, a last page or a background can be a PDF file, in Typst code too. No
-standard accepts a PDF inside another one as it is: md2pdf draws the page again, at the same
+standard accepts a PDF inside another one as it is: Benzaiten draws the page again, at the same
 place and size. Without a standard, the file is kept as it is.
 
 - Its lines and its text stay sharp, but the text can no longer be selected, searched or read
@@ -90,7 +90,7 @@ A PDF that follows a standard holds the date when it was made. To always get the
 the same document, set the variable `SOURCE_DATE_EPOCH` to a number of seconds since 1970:
 
 ```bash
-SOURCE_DATE_EPOCH=1767225600 md2pdf --pdf-standard a-2b report.md
+SOURCE_DATE_EPOCH=1767225600 benzaiten --pdf-standard a-2b report.md
 ```
 
 Without a standard, a PDF has no date.

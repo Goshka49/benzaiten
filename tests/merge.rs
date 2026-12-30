@@ -4,9 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use benzaiten::compile::Compiler;
+use benzaiten::{Args, Document, Input};
 use clap::Parser as _;
-use md2pdf::compile::Compiler;
-use md2pdf::{Args, Document, Input};
 use typst::layout::{Frame, FrameItem};
 
 const PNG: &[u8] = include_bytes!("fixtures/1x1.png");
@@ -24,8 +24,8 @@ fn write(dir: &Path, files: &[(&str, &str)]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn md2pdf(dir: &Path, args: &[&str], files: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+fn benzaiten(dir: &Path, args: &[&str], files: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .current_dir(dir)
         .env("HOME", dir)
         .env("XDG_CONFIG_HOME", dir.join("config"))
@@ -58,11 +58,11 @@ fn merge(files: &[(&str, &str)], args: &[&str]) -> Book {
 fn merge_in(dir: &Path, files: &[(&str, &str)], args: &[&str]) -> Book {
     let paths = write(dir, files);
     let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
-    let out = md2pdf(dir, args, &names);
+    let out = benzaiten(dir, args, &names);
     let messages = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{messages}");
     let inputs: Vec<Input> = paths.iter().map(|p| Input::read(p).unwrap()).collect();
-    let argv = ["md2pdf", "--merge"].iter().chain(args).copied();
+    let argv = ["benzaiten", "--merge"].iter().chain(args).copied();
     let argv: Vec<PathBuf> = argv.map(PathBuf::from).chain(paths).collect();
     let document = Document::new(&Args::parse_from(argv).options(), &inputs).unwrap();
     Book {
@@ -163,7 +163,7 @@ fn a_chapter_does_not_leak_into_the_next_one() {
     let dir = tempfile::tempdir().unwrap();
     let paths = write(dir.path(), &[("a.md", &a), ("b.md", &b), ("c.md", &c)]);
     let inputs: Vec<Input> = paths.iter().map(|p| Input::read(p).unwrap()).collect();
-    let args = Args::parse_from(["md2pdf", "--merge", "a.md"]);
+    let args = Args::parse_from(["benzaiten", "--merge", "a.md"]);
     let document = Document::new(&args.options(), &inputs).unwrap();
     let doc = Compiler::new(&document, "book").compile().0.unwrap();
     let sizes = doc.pages().iter().map(|page| page.frame.size());
@@ -216,7 +216,7 @@ fn errors_name_the_file() {
         dir.path(),
         &[("a.md", "a\n"), ("b.md", "---\na: b: c\n---\n")],
     );
-    let out = md2pdf(dir.path(), &[], &["a.md", "b.md"]);
+    let out = benzaiten(dir.path(), &[], &["a.md", "b.md"]);
     let message = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(!out.status.success());
     assert!(message.contains("b.md: metadata"), "{message}");
@@ -228,7 +228,7 @@ fn errors_name_the_file() {
             ("style.typ", "#show list: it => panic(\"no list\")\n"),
         ],
     );
-    let out = md2pdf(dir.path(), &["-s", "style.typ"], &["a.md", "b.md"]);
+    let out = benzaiten(dir.path(), &["-s", "style.typ"], &["a.md", "b.md"]);
     let message = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(message.contains("b.md:7: "), "{message}");
 }
@@ -238,7 +238,7 @@ fn the_standard_input_can_be_a_chapter() {
     use std::io::Write;
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), &[("a.md", "# A\n")]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .current_dir(dir.path())
         .args(["--merge", "a.md", "-", "-o", "book.pdf"])
         .stdin(std::process::Stdio::piped())
@@ -269,7 +269,7 @@ fn hostile_chapters() {
         dir.path(),
         &[("a.md", "# T\n\n[](#t) a[^1] b[^1]\n\n[^1]: n\n")],
     );
-    let out = md2pdf(dir.path(), &[], &["a.md", "a.md"]);
+    let out = benzaiten(dir.path(), &[], &["a.md", "a.md"]);
     assert!(
         out.status.success(),
         "{}",

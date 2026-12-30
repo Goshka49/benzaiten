@@ -3,8 +3,8 @@
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
+use benzaiten::{prepare, run, Args};
 use clap::Parser;
-use md2pdf::{prepare, run, Args};
 
 const W: &str =
     "xmlns:w=\"w\" xmlns:r=\"r\" xmlns:v=\"v\" xmlns:wp=\"p\" xmlns:a=\"a\" xmlns:wps=\"s\" \
@@ -76,7 +76,7 @@ fn libre(dir: &Path, styles: &str, body: &str, parts: &[(&str, &[u8])]) -> PathB
 fn try_import(dir: &Path, model: &Path) -> anyhow::Result<PathBuf> {
     let folder = dir.join("brand");
     run(Args::parse_from([
-        "md2pdf".as_ref(),
+        "benzaiten".as_ref(),
         "--new-template".as_ref(),
         folder.as_os_str(),
         "--from".as_ref(),
@@ -109,8 +109,8 @@ fn render_text(dir: &Path, body: &str) -> String {
     }
     let input = dir.join("doc.md");
     std::fs::write(&input, format!("---\ntemplate: ./brand\n---\n{body}")).unwrap();
-    let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-    let pdf = md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template);
+    let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+    let pdf = benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template);
     let mut text = String::new();
     for page in pdf.unwrap().pages() {
         walk(&page.frame, &mut text);
@@ -935,7 +935,7 @@ fn nested_fields_and_notes_end() {
 
 /// What the import says, in a folder whose template is `brand`.
 fn notes_of(dir: &Path, model: &Path) -> String {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .args(["--new-template", "./brand", "--from"])
         .arg(model)
         .current_dir(dir)

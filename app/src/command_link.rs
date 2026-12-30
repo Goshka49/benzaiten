@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
-pub const LINK: &str = "/usr/local/bin/md2pdf";
+pub const LINK: &str = "/usr/local/bin/benzaiten";
 
 /// Place of the command in an application.
-const IN_BUNDLE: &str = "Contents/MacOS/md2pdf";
+const IN_BUNDLE: &str = "Contents/MacOS/benzaiten";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,7 +27,7 @@ pub enum State {
 
 /// Command that comes with this program, in the same application.
 pub fn bundled(program: &Path) -> Option<PathBuf> {
-    let command = program.with_file_name("md2pdf");
+    let command = program.with_file_name("benzaiten");
     (in_bundle(&command) && command.is_file()).then_some(command)
 }
 
@@ -76,7 +76,7 @@ pub fn install(
     let passing =
         command.starts_with("/Volumes") || command.iter().any(|part| part == "AppTranslocation");
     if passing || !command.is_file() {
-        bail!("move md2pdf to the Applications folder first, then open it from there");
+        bail!("move Benzaiten to the Applications folder first, then open it from there");
     }
     match state(link, command)? {
         State::Installed => return Ok(true),
@@ -103,7 +103,7 @@ pub fn install(
 
 /// In one step: a command that is there stays until the link is ready.
 fn put(link: &Path, command: &Path) -> std::io::Result<()> {
-    let new = link.with_file_name(format!(".md2pdf-{}", std::process::id()));
+    let new = link.with_file_name(format!(".benzaiten-{}", std::process::id()));
     symlink(command, &new)?;
     fs::rename(&new, link).inspect_err(|_| {
         let _ = fs::remove_file(&new);
@@ -151,17 +151,17 @@ mod tests {
     /// A folder for the link, and a bundle that holds the command.
     fn place() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let command = bundle(dir.path(), "md2pdf.app");
+        let command = bundle(dir.path(), "Benzaiten.app");
         fs::create_dir(dir.path().join("bin")).unwrap();
-        let link = dir.path().join("bin/md2pdf");
+        let link = dir.path().join("bin/benzaiten");
         (dir, link, command)
     }
 
     fn bundle(folder: &Path, name: &str) -> PathBuf {
         let programs = folder.join(name).join("Contents/MacOS");
         fs::create_dir_all(&programs).unwrap();
-        fs::write(programs.join("md2pdf"), "").unwrap();
-        programs.join("md2pdf")
+        fs::write(programs.join("benzaiten"), "").unwrap();
+        programs.join("benzaiten")
     }
 
     fn no_password(_: &Path, _: &Path) -> Result<bool> {
@@ -172,16 +172,16 @@ mod tests {
     fn the_command_is_the_one_of_the_bundle() {
         let (dir, _, command) = place();
         assert_eq!(
-            bundled(&command.with_file_name("md2pdf-app")),
+            bundled(&command.with_file_name("benzaiten-app")),
             Some(command)
         );
         // Not in a bundle, as with `cargo run`.
-        fs::write(dir.path().join("md2pdf"), "").unwrap();
-        assert_eq!(bundled(&dir.path().join("md2pdf-app")), None);
+        fs::write(dir.path().join("benzaiten"), "").unwrap();
+        assert_eq!(bundled(&dir.path().join("benzaiten-app")), None);
         // A bundle without the command.
         let empty = dir.path().join("b.app/Contents/MacOS");
         fs::create_dir_all(&empty).unwrap();
-        assert_eq!(bundled(&empty.join("md2pdf-app")), None);
+        assert_eq!(bundled(&empty.join("benzaiten-app")), None);
     }
 
     #[test]
@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn the_link_of_a_moved_application_is_moved() {
         let (dir, link, command) = place();
-        let gone = dir.path().join("Old.app/Contents/MacOS/md2pdf");
+        let gone = dir.path().join("Old.app/Contents/MacOS/benzaiten");
         for old in [gone, bundle(dir.path(), "Copy.app")] {
             let _ = fs::remove_file(&link);
             symlink(old, &link).unwrap();
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(state(&link, &command).unwrap(), State::Installed);
 
         fs::remove_file(&link).unwrap();
-        symlink(dir.path().join("store/md2pdf"), &link).unwrap();
+        symlink(dir.path().join("store/benzaiten"), &link).unwrap();
         assert_eq!(state(&link, &command).unwrap(), State::Other);
     }
 
@@ -237,10 +237,10 @@ mod tests {
     fn a_place_that_does_not_last_is_refused() {
         let (_dir, link, _) = place();
         for folder in [
-            "/Volumes/md2pdf",
+            "/Volumes/Benzaiten",
             "/private/var/folders/x/T/AppTranslocation/1A/d",
         ] {
-            let command = Path::new(folder).join("md2pdf.app/Contents/MacOS/md2pdf");
+            let command = Path::new(folder).join("Benzaiten.app/Contents/MacOS/benzaiten");
             let error = install(&link, &command, false, no_password).unwrap_err();
             assert!(error.to_string().contains("Applications"), "{error}");
         }
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn the_password_is_asked_when_the_folder_needs_it() {
         let (dir, _, command) = place();
-        let link = dir.path().join("missing/md2pdf");
+        let link = dir.path().join("missing/benzaiten");
         // The user gives up.
         assert!(!install(&link, &command, false, |_, _| Ok(false)).unwrap());
         let with_rights = |target: &Path, link: &Path| {

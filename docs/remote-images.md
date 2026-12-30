@@ -17,10 +17,10 @@ converted, when and from where: this is your choice, not the one of the document
 For one command:
 
 ```bash
-md2pdf report.md --remote-images
+benzaiten report.md --remote-images
 ```
 
-For all your documents, in the `md2pdf.yaml` of the [storage
+For all your documents, in the `benzaiten.yaml` of the [storage
 folder](settings.md#storage-folder):
 
 ```yaml
@@ -37,7 +37,7 @@ remote-images:
 
 A redirect must also lead to a server of the list. `--remote-images` accepts all
 the servers, whatever the list. The key is ignored, with a warning, in the header
-of a document and in the `md2pdf.yaml` of its folder.
+of a document and in the `benzaiten.yaml` of its folder.
 
 ## Rules
 
@@ -52,7 +52,7 @@ reason. The rest of the PDF is not affected.
 - Only servers of the public Internet: a document cannot reach your computer or
   your local network.
 - The request holds no cookie, no referrer and no name of a file. The program
-  presents itself as `md2pdf`.
+  presents itself as `benzaiten`.
 - Each address is downloaded once per run, and nothing is kept on the disk. With
   `--watch`, an address that failed is tried again after a minute, at the next change.
 

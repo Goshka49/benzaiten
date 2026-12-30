@@ -2,17 +2,17 @@
 ; program does it, because NSIS cuts texts at 1024 characters: a PATH can be longer.
 
 ; The next terminals see the change without a new session.
-!macro MD2PDF_TELL_ENVIRONMENT
+!macro BENZAITEN_TELL_ENVIRONMENT
   SendMessage 0xffff 0x001A 0 "STR:Environment" /TIMEOUT=5000 ; WM_SETTINGCHANGE to all
 !macroend
 
 ; Without the PATH, the application still works: a failure does not stop anything.
-!macro MD2PDF_CHANGE_PATH ARGUMENT
+!macro BENZAITEN_CHANGE_PATH ARGUMENT
   Push $0
-  nsExec::ExecToLog '"$INSTDIR\md2pdf-app.exe" ${ARGUMENT}'
+  nsExec::ExecToLog '"$INSTDIR\benzaiten-app.exe" ${ARGUMENT}'
   Pop $0
   ${If} $0 == 0
-    !insertmacro MD2PDF_TELL_ENVIRONMENT
+    !insertmacro BENZAITEN_TELL_ENVIRONMENT
   ${Else}
     DetailPrint "The PATH was not changed ($0)"
   ${EndIf}
@@ -20,12 +20,12 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  !insertmacro MD2PDF_CHANGE_PATH --add-to-path
+  !insertmacro BENZAITEN_CHANGE_PATH --add-to-path
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; An update puts the command back at the same place.
   ${If} $UpdateMode <> 1
-    !insertmacro MD2PDF_CHANGE_PATH --remove-from-path
+    !insertmacro BENZAITEN_CHANGE_PATH --remove-from-path
   ${EndIf}
 !macroend

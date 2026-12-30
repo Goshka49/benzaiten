@@ -27,13 +27,13 @@ pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 /// justified: in a narrow column, that only spreads the words out.
 ///
 /// A very long word (hash, token) that does not fit on a line is split instead of
-/// leaving the page. A line can end at the gaps of `md2pdf-split`, which are too small
+/// leaving the page. A line can end at the gaps of `benzaiten-split`, which are too small
 /// to be seen and leave no character in the PDF: a copied word is whole.
-/// `md2pdf-fit` only splits a word if it has to. The width of a line is not known in a
+/// `benzaiten-fit` only splits a word if it has to. The width of a line is not known in a
 /// text, but a box knows the one that it can take. A word that is wider than any line
 /// does not need it: its last line goes on with the text.
 ///
-/// `md2pdf-table` lays out the tables of the document. Typst gives the same width
+/// `benzaiten-table` lays out the tables of the document. Typst gives the same width
 /// to all the columns that have to wrap, even when a word does not fit and runs
 /// over the next column. Here, no column is narrower than its longest word, as
 /// long as the page allows it. Otherwise, the words that are too long are split.
@@ -45,24 +45,24 @@ pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 ///
 /// A pattern is read once, not for each element: it takes as much time and memory
 /// as the layout of a page.
-const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
-#let md2pdf-long-word = regex("[^\s\u{200b}]{30,}")
+const PRELUDE: &str = r#"#let benzaiten-word = regex("[^\s\u{200b}]{2,}")
+#let benzaiten-long-word = regex("[^\s\u{200b}]{30,}")
 #set smartquote(enabled: false)
 #show table: set align(start)
 #show table: set par(justify: false)
-#let md2pdf-gap = h(0.0001pt)
-#let md2pdf-split(word) = {
+#let benzaiten-gap = h(0.0001pt)
+#let benzaiten-split(word) = {
   let clusters = word.clusters()
   // Typst takes minutes with the gaps of a whole file in Base64, which nobody copies.
   if clusters.len() > 20000 { return clusters.join("\u{200b}") }
   if clusters.len() > 2000 { clusters = clusters.chunks(8).map(part => part.join()) }
-  clusters.join(md2pdf-gap)
+  clusters.join(benzaiten-gap)
 }
 // Parts of a word that take a line each.
-#let md2pdf-lines(word, room) = {
+#let benzaiten-lines(word, room) = {
   let clusters = word.clusters()
   let count = int(clusters.len() * (room / measure(word).width))
-  if count < 1 { return clusters.join(md2pdf-gap) }
+  if count < 1 { return clusters.join(benzaiten-gap) }
   let (lines, at) = ((), 0)
   while at < clusters.len() {
     let end = calc.min(at + count, clusters.len())
@@ -70,28 +70,28 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
     lines.push(clusters.slice(at, end).join())
     at = end
   }
-  lines.join(md2pdf-gap)
+  lines.join(benzaiten-gap)
 }
-#let md2pdf-fit(word) = context {
+#let benzaiten-fit(word) = context {
   let page-width = if page.flipped { page.height } else { page.width }
   let width = measure(word).width
-  if page-width != auto and width > 0.85 * page-width { return md2pdf-split(word) }
-  box(layout(size => if width <= size.width { word } else { md2pdf-split(word) }))
+  if page-width != auto and width > 0.85 * page-width { return benzaiten-split(word) }
+  box(layout(size => if width <= size.width { word } else { benzaiten-split(word) }))
 }
-#let md2pdf-column-width(cells) = measure(table(columns: 1, ..cells)).width
-#let md2pdf-min-widths(words) = words.map(md2pdf-column-width)
-#let md2pdf-limits(words, it) = {
+#let benzaiten-column-width(cells) = measure(table(columns: 1, ..cells)).width
+#let benzaiten-min-widths(words) = words.map(benzaiten-column-width)
+#let benzaiten-limits(words, it) = {
   let count = words.len()
   let cells = it.children.map(c => if c.func() == table.header { c.children } else { (c,) }).join()
-  let min = md2pdf-min-widths(words)
+  let min = benzaiten-min-widths(words)
   let max = range(count).map(i => {
     let column = range(i, cells.len(), step: count).map(n => cells.at(n))
-    calc.max(min.at(i), md2pdf-column-width(column))
+    calc.max(min.at(i), benzaiten-column-width(column))
   })
-  (min, max, md2pdf-column-width(([],)))
+  (min, max, benzaiten-column-width(([],)))
 }
 // Same width for all the columns, within the limits of each one.
-#let md2pdf-share(low, high, room) = {
+#let benzaiten-share(low, high, room) = {
   let at(level) = low.zip(high).map(((l, h)) => calc.clamp(level.pt(), l.pt(), h.pt()) * 1pt)
   let (a, b) = (0pt, room)
   for _ in range(40) {
@@ -100,15 +100,15 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
   }
   at(a)
 }
-#let md2pdf-table(words, it, sizes: (), sample: none, split: true) = layout(size => {
+#let benzaiten-table(words, it, sizes: (), sample: none, split: true) = layout(size => {
   let room = size.width
   let known = if sample == none { it } else { sample }
   let (natural, ..limits) = if sizes != () { sizes } else { (measure(known).width,) }
   if natural <= room + 0.01pt { return it }
   let (children, ..options) = it.fields()
-  let (min, max, inset) = if limits != () { limits } else { md2pdf-limits(words, known) }
-  if min.sum() <= room { return table(..options, columns: md2pdf-share(min, max, room), ..children) }
-  let widths = md2pdf-share(min.map(_ => 0pt), min, room)
+  let (min, max, inset) = if limits != () { limits } else { benzaiten-limits(words, known) }
+  if min.sum() <= room { return table(..options, columns: benzaiten-share(min, max, room), ..children) }
+  let widths = benzaiten-share(min.map(_ => 0pt), min, room)
   if not split { return table(..options, columns: widths, ..children) }
   let narrow = widths.zip(min).map(((width, min)) => width <= min - 0.01pt)
   // In each cell, and not with a rule for all of them: a table inside has its own columns.
@@ -116,9 +116,9 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
     if not narrow.at(x) { return cell }
     let (body, ..place) = cell.fields()
     table.cell(..place, {
-      show md2pdf-word: word => context {
+      show benzaiten-word: word => context {
         let inner = widths.at(x) - inset - 1em.to-absolute()
-        if measure(word).width <= inner { word } else { md2pdf-lines(word.text, inner) }
+        if measure(word).width <= inner { word } else { benzaiten-lines(word.text, inner) }
       }
       body
     })
@@ -134,9 +134,9 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
   table(..options, columns: widths, ..header, ..split-all(body))
 })
 #show raw: it => {
-  if it.text.match(md2pdf-long-word) == none { return it }
+  if it.text.match(benzaiten-long-word) == none { return it }
   show raw.line: it => {
-    let words = it.text.matches(md2pdf-long-word)
+    let words = it.text.matches(benzaiten-long-word)
     if words == () { return it }
     // Typst refuses a rule that applies more than 512 times in one text. The spaces
     // separate the lines, and a line with more words is read here, without its colors.
@@ -144,13 +144,13 @@ const PRELUDE: &str = r#"#let md2pdf-word = regex("[^\s\u{200b}]{2,}")
       let at = 0
       for word in words {
         it.text.slice(at, word.start)
-        md2pdf-fit(word.text)
+        benzaiten-fit(word.text)
         at = word.end
       }
       it.text.slice(at)
       return
     }
-    show md2pdf-long-word: word => md2pdf-fit(word.text)
+    show benzaiten-long-word: word => benzaiten-fit(word.text)
     h(0pt)
     it
     h(0pt)
@@ -238,12 +238,12 @@ fn elements(meta: &Metadata) -> String {
     let look = settings::elements(meta).to_typst(&mut |text| escape_text(text));
     format!(
         "#import \"/@templates/report/elements.typ\": elements\n\
-         #let (alert: md2pdf-alert, details: md2pdf-details, kbd: md2pdf-kbd) = elements({look})\n"
+         #let (alert: benzaiten-alert, details: benzaiten-details, kbd: benzaiten-kbd) = elements({look})\n"
     )
 }
 
 /// Name of the settings file shared by a folder of documents.
-pub const CONFIG_FILE: &str = "md2pdf.yaml";
+pub const CONFIG_FILE: &str = "benzaiten.yaml";
 
 /// Markdown to convert, from a file or from another source.
 pub struct Input {
@@ -340,7 +340,7 @@ impl Document {
     }
 }
 
-/// Shared settings: the nearest `md2pdf.yaml`, in the document folder or a
+/// Shared settings: the nearest `benzaiten.yaml`, in the document folder or a
 /// parent folder.
 fn load_config(base_dir: &Path, open: impl Fn(&Path) -> Access) -> Result<(Metadata, PathBuf)> {
     let Some(path) = base_dir
@@ -790,7 +790,7 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     probes.extend(
         lists
             .iter()
-            .map(|(_, list)| format!("missing-probe(md2pdf-is-empty(\"{}\"))", list.name())),
+            .map(|(_, list)| format!("missing-probe(benzaiten-is-empty(\"{}\"))", list.name())),
     );
     let mut layouts = vec![BlockLayout::default(); probes.len()];
     // The Typst code of the user can change the look of any block, and make it

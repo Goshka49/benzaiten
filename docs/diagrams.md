@@ -38,7 +38,7 @@ The syntax is the one of [Mermaid](https://mermaid.js.org/). These kinds give a 
 
 By default, the diagrams use light tints of the `color` of the document, its `font` (IBM Plex Sans when it is
 not set), and a text a little smaller than the one around them. The `mermaid` setting changes this, in the
-header of a document, in `md2pdf.yaml` or in a template. Every key is optional:
+header of a document, in `benzaiten.yaml` or in a template. Every key is optional:
 
 ```yaml
 mermaid:

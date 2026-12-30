@@ -9,8 +9,8 @@ const SECRET: &str = "TOPSECRET";
 const O: &str = "xmlns:office=\"o\" xmlns:style=\"s\" xmlns:text=\"t\" xmlns:loext=\"l\"";
 
 /// Runs the program with a home folder of its own.
-fn md2pdf(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+fn benzaiten(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .args(args)
         .current_dir(dir)
         .env("HOME", dir)
@@ -26,7 +26,7 @@ fn convert(dir: &Path, settings: &str) -> Result<String, String> {
     let document =
         format!("---\n{settings}\n---\n# Plan\n\nText.\n\n| a | b |\n|---|---|\n| c | d |\n");
     std::fs::write(dir.join("doc.md"), document).unwrap();
-    let out = md2pdf(dir, &["doc.md", "-t", "report", "-o", "doc.pdf"]);
+    let out = benzaiten(dir, &["doc.md", "-t", "report", "-o", "doc.pdf"]);
     let messages = String::from_utf8_lossy(&out.stderr).into_owned();
     if out.status.success() {
         assert!(std::fs::read(dir.join("doc.pdf"))
@@ -204,7 +204,7 @@ fn numbers_of_a_list_do_not_fill_the_memory() {
             "---\nlists: {{ numbering: '{pattern}' }}\n---\n0. a\n\ntext\n\n999999999. b\n   1. c\n"
         );
         std::fs::write(dir.path().join("doc.md"), md).unwrap();
-        let out = md2pdf(dir.path(), &["doc.md"]);
+        let out = benzaiten(dir.path(), &["doc.md"]);
         let messages = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{pattern}: {messages}");
         let size = std::fs::metadata(dir.path().join("doc.pdf")).unwrap().len();
@@ -234,7 +234,7 @@ fn shared_settings_are_not_read_through_a_link() {
     let secret = format!("password: {SECRET}\n");
     std::fs::create_dir(dir.path().join("other")).unwrap();
     std::fs::write(dir.path().join("other/secret.yaml"), secret).unwrap();
-    let link = docs.join("md2pdf.yaml");
+    let link = docs.join("benzaiten.yaml");
     std::os::unix::fs::symlink("../other/secret.yaml", &link).unwrap();
     std::fs::create_dir(docs.join("in")).unwrap();
     for input in ["docs/doc.md", "docs/in/doc.md"] {
@@ -243,19 +243,19 @@ fn shared_settings_are_not_read_through_a_link() {
             "---\nfooter: $password$\n---\n# T\n",
         )
         .unwrap();
-        let out = md2pdf(dir.path(), &[input]);
+        let out = benzaiten(dir.path(), &[input]);
         let messages = String::from_utf8_lossy(&out.stderr);
         assert!(!out.status.success(), "{messages}");
         assert!(messages.contains("--allow"), "{messages}");
         assert!(!messages.contains(SECRET), "{messages}");
-        let out = md2pdf(dir.path(), &[input, "--allow", "other"]);
+        let out = benzaiten(dir.path(), &[input, "--allow", "other"]);
         assert!(out.status.success(), "{out:?}");
     }
     // A link that stays in the folder.
     std::fs::remove_file(&link).unwrap();
     std::fs::write(docs.join("shared.yaml"), "author: Ana\n").unwrap();
     std::os::unix::fs::symlink("shared.yaml", &link).unwrap();
-    let out = md2pdf(dir.path(), &["docs/doc.md"]);
+    let out = benzaiten(dir.path(), &["docs/doc.md"]);
     assert!(out.status.success(), "{out:?}");
 }
 
@@ -275,7 +275,7 @@ fn import(body: &str) -> String {
     }
     let model = zip.finish().unwrap().into_inner();
     std::fs::write(dir.path().join("model.odt"), model).unwrap();
-    let out = md2pdf(
+    let out = benzaiten(
         dir.path(),
         &["--new-template", "./brand", "--from", "model.odt"],
     );

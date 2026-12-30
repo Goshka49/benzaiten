@@ -1,5 +1,5 @@
 {
-  description = "md2pdf: Markdown to PDF converter with an embedded Typst engine";
+  description = "Benzaiten: Markdown to PDF converter with an embedded Typst engine";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
@@ -43,7 +43,7 @@
           installShellFiles,
         }:
         rustPlatform.buildRustPackage {
-          pname = "md2pdf";
+          pname = "benzaiten";
           inherit ((lib.importTOML ./Cargo.toml).workspace.package) version;
           inherit src;
 
@@ -51,25 +51,25 @@
 
           nativeBuildInputs = [ installShellFiles ];
           postInstall = lib.optionalString (stdenv.buildPlatform.canExecute stdenv.hostPlatform) ''
-            installShellCompletion --cmd md2pdf \
-              --bash <($out/bin/md2pdf --completions bash) \
-              --zsh <($out/bin/md2pdf --completions zsh) \
-              --fish <($out/bin/md2pdf --completions fish)
+            installShellCompletion --cmd benzaiten \
+              --bash <($out/bin/benzaiten --completions bash) \
+              --zsh <($out/bin/benzaiten --completions zsh) \
+              --fish <($out/bin/benzaiten --completions fish)
           '';
 
           meta = {
             description = "Markdown to PDF converter with an embedded Typst engine";
-            homepage = "https://github.com/Goshka49/md2pdf";
+            homepage = "https://github.com/Goshka49/benzaiten";
             license = lib.licenses.mit;
-            mainProgram = "md2pdf";
+            mainProgram = "benzaiten";
             platforms = systems;
           };
         };
     in
     {
       packages = forAllSystems (pkgs: rec {
-        md2pdf = pkgs.callPackage package { };
-        default = md2pdf;
+        benzaiten = pkgs.callPackage package { };
+        default = benzaiten;
       });
 
       apps = forAllSystems (pkgs: {
@@ -81,7 +81,7 @@
       });
 
       overlays.default = final: _prev: {
-        md2pdf = final.callPackage package { };
+        benzaiten = final.callPackage package { };
       };
 
       devShells = forAllSystems (pkgs: {
@@ -99,7 +99,7 @@
       });
 
       checks = forAllSystems (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) md2pdf;
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) benzaiten;
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
