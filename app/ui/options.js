@@ -61,14 +61,15 @@ function select(id, choices, onchange) {
 
 /**
  * `onChange()` is called after a choice, `pick.template()` and `pick.folder()`
- * give a path or `null`.
+ * give a path or `null`. `saved` is what `save()` gave.
  */
-export function optionForm({ templates, pick, onChange }) {
+export function optionForm({ templates, pick, onChange, saved }) {
   let known = templates;
   // Folders chosen in this session.
-  const folders = [];
-  let template = null;
-  let allow = [];
+  const folders = saved ? [...saved.folders] : [];
+  const there = (one) => folders.includes(one) || known.some(({ name }) => name === one);
+  let template = saved && there(saved.template) ? saved.template : null;
+  let allow = saved ? saved.allow : [];
 
   const about = h("p", { class: "about", id: "template-about" });
   const templateSelect = select("template", [], onTemplate);
@@ -230,6 +231,12 @@ export function optionForm({ templates, pick, onChange }) {
     onChange();
   }
 
+  if (saved) {
+    toc.value = saved.toc;
+    lang.value = saved.lang;
+    standard.value = saved.standard;
+    remote.checked = saved.remoteImages;
+  }
   open(localStorage.getItem(OPEN_KEY) === "yes");
   fillTemplates();
   fillFolders();
@@ -247,6 +254,17 @@ export function optionForm({ templates, pick, onChange }) {
       allow,
     }),
 
+    /** The state of the form, to make the same one again. */
+    save: () => ({
+      folders,
+      template,
+      allow,
+      toc: toc.value,
+      lang: lang.value,
+      standard: standard.value,
+      remoteImages: remote.checked,
+    }),
+
     fix(fix) {
       if (fix.kind === "allow") return allowFolder(fix.folder);
       remote.checked = true;
@@ -256,8 +274,7 @@ export function optionForm({ templates, pick, onChange }) {
     setTemplates(list) {
       if (JSON.stringify(list) === JSON.stringify(known)) return;
       known = list;
-      const gone =
-        template !== null && !folders.includes(template) && !list.some(({ name }) => name === template);
+      const gone = template !== null && !there(template);
       if (gone) template = null;
       fillTemplates();
       if (gone) onChange();

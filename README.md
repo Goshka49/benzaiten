@@ -35,7 +35,7 @@ There are two programs, with the same engine and the same PDF:
 | --- | --- | --- |
 | Files | `md2pdf-app-*`: an installer, which also holds the command | `md2pdf-*`: an archive with one program |
 | For | Writing a document and seeing its pages | Several files, scripts, CI, servers |
-| Only there | Preview, export with a click | `--merge`, `--watch`, `--new-template`, all the options |
+| Only there | Preview, export with a click, forms to change a template | `--merge`, `--watch`, all the options |
 
 On your own computer, take the application: it [comes with the
 command](docs/installation.md#the-command-of-the-application). The archive is for the

@@ -18,6 +18,22 @@ export const commandState = () => core.invoke("command_state");
 export const installCommand = (prompt, replace) =>
   core.invoke("install_command", { prompt, replace });
 
+export const templateSchema = () => core.invoke("template_schema");
+export const templateFonts = () => core.invoke("template_fonts");
+export const openTemplate = (template) => core.invoke("open_template", { template });
+export const createTemplate = (name, from) => core.invoke("create_template", { name, from });
+export const templateState = () => core.invoke("template_state");
+export const changeTemplate = (path, value) => core.invoke("change_template", { path, value });
+export const writeTemplateText = (name, text) =>
+  core.invoke("write_template_text", { name, text });
+export const addTemplateFile = (kind) => core.invoke("add_template_file", { kind });
+export const saveTemplate = (force) => core.invoke("save_template", { force });
+export const closeTemplate = () => core.invoke("close_template");
+export const showTemplate = () => core.invoke("show_template");
+export const pickModel = () => core.invoke("pick_model");
+export const sampleDocument = (lang) => core.invoke("sample_document", { lang });
+export const quit = () => core.invoke("quit");
+
 /** Address of the image of a page, counted from 0, with a width in pixels. */
 export const pageUrl = (version, page, width) =>
   core.convertFileSrc(`${version}/${page}/${width}`, "page");
@@ -27,3 +43,6 @@ export const onPreview = (callback) => event.listen("preview", ({ payload }) => 
 
 /** Calls back when files are dragged over the window, or dropped. */
 export const onDrop = (callback) => event.listen("drop", ({ payload }) => callback(payload));
+
+/** Calls back when the user closes the window and something is not saved. */
+export const onClosing = (callback) => event.listen("closing", () => callback());

@@ -27,6 +27,9 @@ const BANDS: [&str; 2] = ["header", "footer"];
 /// `$name$` fields computed by the template.
 pub const COMPUTED: [&str; 5] = ["notice", "page", "pages", "recipients", "revisions"];
 
+/// Files that can be the background of a page.
+pub const BACKGROUNDS: &[&str] = &["pdf", "png", "jpg", "jpeg", "svg", "webp", "gif"];
+
 /// Usual fields: a document can do without them.
 const OPTIONAL: [&str; 11] = [
     "author",
@@ -212,10 +215,7 @@ fn is_background(file: &str) -> bool {
     let ext = Path::new(file)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase());
-    matches!(
-        ext.as_deref(),
-        Some("pdf" | "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif")
-    )
+    ext.is_some_and(|ext| BACKGROUNDS.contains(&ext.as_str()))
 }
 
 /// Converts the content of the pages, header and footer to Typst. To be called

@@ -16,6 +16,7 @@ serde_json = "1"
 tauri = "2.13.1"
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
+tempfile = "3"
 
 # The PATH of the user, that the installer changes.
 [target.'cfg(windows)'.dependencies]
@@ -23,6 +24,3 @@ winreg = "0.56"
 
 [build-dependencies]
 tauri-build = "2.8.1"
-
-[dev-dependencies]
-tempfile = "3"
