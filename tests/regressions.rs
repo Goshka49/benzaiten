@@ -1,7 +1,7 @@
 //! Regressions: blocks in list items, footnotes and quotes with wide blocks,
 //! repeated references.
 
-use md2pdf::convert::{convert, ConvertOptions, ConvertResult};
+use benzaiten::convert::{convert, ConvertOptions, ConvertResult};
 
 fn opts() -> ConvertOptions {
     ConvertOptions {

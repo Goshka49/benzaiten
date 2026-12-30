@@ -1,7 +1,7 @@
 # Desktop application
 
 The application converts a Markdown file to PDF in a window, without a terminal. It
-uses the same engine and the same templates as the `md2pdf` command, and gives the
+uses the same engine and the same templates as the `benzaiten` command, and gives the
 same PDF. To choose between the two, see [Application or
 command](installation.md#application-or-command). The texts of the window are in English
 or in French, like your system.
@@ -20,32 +20,32 @@ or in French, like your system.
 ## Install
 
 Download the installer for your computer from the
-[releases page](https://github.com/Goshka49/md2pdf/releases):
+[releases page](https://github.com/Goshka49/benzaiten/releases):
 
 | Computer | Installer |
 | --- | --- |
-| Windows | `md2pdf-app-<version>-windows-x86_64.exe` |
-| Mac with an Apple chip (M1 and later) | `md2pdf-app-<version>-macos-arm64.dmg` |
-| Mac with an Intel chip | `md2pdf-app-<version>-macos-x86_64.dmg` |
-| Debian, Ubuntu | `md2pdf-app-<version>-linux-x86_64.deb` |
-| Fedora | `md2pdf-app-<version>-linux-x86_64.rpm` |
-| The same on ARM | `md2pdf-app-<version>-linux-arm64.deb` or `.rpm` |
+| Windows | `benzaiten-app-<version>-windows-x86_64.exe` |
+| Mac with an Apple chip (M1 and later) | `benzaiten-app-<version>-macos-arm64.dmg` |
+| Mac with an Intel chip | `benzaiten-app-<version>-macos-x86_64.dmg` |
+| Debian, Ubuntu | `benzaiten-app-<version>-linux-x86_64.deb` |
+| Fedora | `benzaiten-app-<version>-linux-x86_64.rpm` |
+| The same on ARM | `benzaiten-app-<version>-linux-arm64.deb` or `.rpm` |
 
 - **Windows**: run the installer. It installs for you only and does not need
   administrator rights. If Microsoft WebView2 is missing, which is rare, the installer
   downloads it.
-- **macOS** (11 or later): open the `.dmg` file and drag md2pdf to Applications.
+- **macOS** (11 or later): open the `.dmg` file and drag Benzaiten to Applications.
 - **Linux**: Ubuntu 22.04 or Debian 12, or later, or a recent Fedora. In the folder of
   the download:
 
   ```bash
-  sudo apt install ./md2pdf-app-<version>-linux-x86_64.deb    # Debian, Ubuntu
-  sudo dnf install ./md2pdf-app-<version>-linux-x86_64.rpm    # Fedora
+  sudo apt install ./benzaiten-app-<version>-linux-x86_64.deb    # Debian, Ubuntu
+  sudo dnf install ./benzaiten-app-<version>-linux-x86_64.rpm    # Fedora
   ```
 
-The `md2pdf` command comes with the application, for [what it does
+The `benzaiten` command comes with the application, for [what it does
 better](installation.md#application-or-command). It is ready in a new terminal on Windows
-and Linux. On macOS, choose "Install the md2pdf command" at the bottom of the first
+and Linux. On macOS, choose "Install the benzaiten command" at the bottom of the first
 screen: see [all the details](installation.md#the-command-of-the-application).
 
 ## First launch
@@ -59,9 +59,9 @@ anyway".
 
 **macOS**:
 
-1. Open md2pdf. macOS says that it cannot check it: close the message.
+1. Open Benzaiten. macOS says that it cannot check it: close the message.
 2. Open System Settings > Privacy & Security, and scroll down to the message about
-   md2pdf.
+   Benzaiten.
 3. Choose "Open Anyway", then confirm.
 
 The next launches do not ask again. Apple describes these steps in [Open a Mac app from an
@@ -78,7 +78,7 @@ preview follows each time you save.
 ## Choose a template
 
 "Chosen by the document" uses the template that the document or its
-[`md2pdf.yaml`](settings.md#shared-settings-md2pdfyaml) names, or else the standard one.
+[`benzaiten.yaml`](settings.md#shared-settings-benzaitenyaml) names, or else the standard one.
 You can choose another one for this conversion:
 
 - a built-in template;

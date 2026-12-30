@@ -44,17 +44,17 @@ impl Home {
 
     fn storage(&self) -> &'static str {
         if cfg!(windows) {
-            "roaming/md2pdf"
+            "roaming/benzaiten"
         } else if cfg!(target_os = "macos") {
-            "Library/Application Support/md2pdf"
+            "Library/Application Support/benzaiten"
         } else {
-            ".config/md2pdf"
+            ".config/benzaiten"
         }
     }
 
     fn run(&self, md: &str, args: &[&str]) -> Output {
         self.write("docs/doc.md", md);
-        let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
             .current_dir(self.0.path())
             .env("HOME", self.0.path())
             .env("APPDATA", self.path("roaming"))
@@ -156,10 +156,10 @@ fn settings_do_not_name_a_file_outside_the_folder() {
     }
     // The same for a settings file of the folder, and for a template.
     for line in settings("../other") {
-        home.write("docs/md2pdf.yaml", format!("template: report\n{line}\n"));
+        home.write("docs/benzaiten.yaml", format!("template: report\n{line}\n"));
         home.refuses("text\n", &[]);
         home.accepts("text\n", &["--allow", "other"]);
-        fs::remove_file(home.path("docs/md2pdf.yaml")).unwrap();
+        fs::remove_file(home.path("docs/benzaiten.yaml")).unwrap();
         home.write("brand/template.yaml", format!("{line}\n"));
         home.refuses("text\n", &["-t", "./brand"]);
         home.accepts("text\n", &["-t", "./brand", "--allow", "other"]);
@@ -225,30 +225,34 @@ fn only_the_user_allows_folders_for_all_documents() {
     let out = home.run(&format!("---\n{allow}---\n{image}"), &[]);
     assert!(out.err.contains("`allow` is ignored"), "{}", out.err);
     assert!(out.err.contains("image outside"), "{}", out.err);
-    home.write("docs/md2pdf.yaml", &allow);
+    home.write("docs/benzaiten.yaml", &allow);
     let out = home.run(image, &[]);
     assert!(out.err.contains("`allow` is ignored"), "{}", out.err);
     assert!(out.err.contains("image outside"), "{}", out.err);
-    fs::remove_file(home.path("docs/md2pdf.yaml")).unwrap();
-    home.write(&format!("{}/md2pdf.yaml", home.storage()), &allow);
+    fs::remove_file(home.path("docs/benzaiten.yaml")).unwrap();
+    home.write(&format!("{}/benzaiten.yaml", home.storage()), &allow);
     home.accepts(image, &[]);
     // These settings can also name any file.
     let settings = format!(
         "template: report\nlogo: \"{}\"\n",
         home.absolute("other/a.png")
     );
-    home.write(&format!("{}/md2pdf.yaml", home.storage()), settings);
+    home.write(&format!("{}/benzaiten.yaml", home.storage()), settings);
     home.accepts("# T\n\ntext\n", &[]);
 }
 
 #[test]
 fn settings_of_a_parent_folder_are_announced() {
     let home = Home::new();
-    home.write("md2pdf.yaml", "author: A\n");
+    home.write("benzaiten.yaml", "author: A\n");
     let out = home.run("text\n", &[]);
     assert!(out.ok, "{}", out.err);
     assert!(out.err.contains("note: settings read from"), "{}", out.err);
-    fs::rename(home.path("md2pdf.yaml"), home.path("docs/md2pdf.yaml")).unwrap();
+    fs::rename(
+        home.path("benzaiten.yaml"),
+        home.path("docs/benzaiten.yaml"),
+    )
+    .unwrap();
     home.accepts("text\n", &[]);
 }
 
@@ -361,7 +365,7 @@ fn a_document_does_not_read_the_folder_of_another_one() {
     for path in ["in.txt", "../one/in.txt", &secret] {
         home.write("two/cover.typ", page(path));
         for order in [["one/doc.md", "two/doc.md"], ["two/doc.md", "one/doc.md"]] {
-            let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+            let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
                 .current_dir(home.path(""))
                 .env("HOME", home.path(""))
                 .env("APPDATA", home.path("roaming"))
@@ -416,7 +420,7 @@ fn a_pipe_in_the_folder_does_not_block_the_program() {
         ("---\nbibliography: pipe.bib\n---\ntext\n", "file not found"),
     ] {
         home.write("docs/doc.md", md);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
             .current_dir(home.path(""))
             .env("HOME", home.path(""))
             .env_remove("XDG_CONFIG_HOME")
@@ -520,11 +524,11 @@ fn a_page_of_shared_settings_does_not_open_its_folder() {
         "parts/common.typ",
         "#let logo = [#image(\"../images/logo.png\") #image(\"../images/drawing.svg\")]\n",
     );
-    let storage = format!("{}/md2pdf.yaml", home.storage());
+    let storage = format!("{}/benzaiten.yaml", home.storage());
     let user_page = |name: &str| format!("cover: \"{}\"\n", home.absolute(name));
     for page in ["cover.md", "cover.typ"] {
         for (settings, text) in [
-            ("md2pdf.yaml", format!("cover: {page}\n")),
+            ("benzaiten.yaml", format!("cover: {page}\n")),
             (&storage, user_page(page)),
         ] {
             home.write(settings, text);

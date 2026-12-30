@@ -2,7 +2,7 @@
 # Checks that the program of a release archive runs on this machine: version,
 # conversion of the examples, creation and use of a template.
 #
-#   scripts/smoke-test.sh dist/md2pdf-<version>-<platform>.tar.gz    (or .zip)
+#   scripts/smoke-test.sh dist/benzaiten-<version>-<platform>.tar.gz    (or .zip)
 #
 # Runs on Linux, macOS (bash 3.2) and Windows (Git Bash).
 set -euo pipefail
@@ -34,7 +34,7 @@ case "$archive" in
     ;;
   *) tar -xzf "$archive" ;;
 esac
-program=$(echo "$work"/md2pdf-*/md2pdf*)
+program=$(echo "$work"/benzaiten-*/benzaiten*)
 [ -x "$program" ] || die "no program in $archive"
 
 check_pdf() {
@@ -43,7 +43,7 @@ check_pdf() {
 }
 
 found=$("$program" --version | tr -d '\r')
-[ "$found" = "md2pdf $version" ] || die "version is '$found', not 'md2pdf $version'"
+[ "$found" = "benzaiten $version" ] || die "version is '$found', not 'benzaiten $version'"
 echo "ok: $found"
 
 for example in sample report technical; do

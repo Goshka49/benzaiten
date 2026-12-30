@@ -1,7 +1,7 @@
 # One PDF from several files
 
 ```bash
-md2pdf --merge intro.md install.md use.md -o guide.pdf
+benzaiten --merge intro.md install.md use.md -o guide.pdf
 ```
 
 The files become the chapters of one document, in the order of the command line. Without
@@ -15,7 +15,7 @@ them.
 
 ## Settings and titles
 
-The header of the first file counts for the whole PDF, with the `md2pdf.yaml` of its folder.
+The header of the first file counts for the whole PDF, with the `benzaiten.yaml` of its folder.
 In the header of the other files, only `title` is read: it becomes the level 1 heading of a
 chapter that has none. The other keys are ignored, with a warning.
 

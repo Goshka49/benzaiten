@@ -89,7 +89,7 @@ bibliography:
   all: true                           # also the sources that are not cited
 ```
 
-`bibliography: false` cancels the one of `md2pdf.yaml`. The files follow the same rules as
+`bibliography: false` cancels the one of `benzaiten.yaml`. The files follow the same rules as
 the images: only those of the [allowed folders](settings.md#files-that-a-document-can-read)
 are read.
 

@@ -4,8 +4,8 @@
 #   scripts/build-app.sh                      this system (macOS: both processors)
 #   scripts/build-app.sh <target> [...]       only these Rust targets
 #
-# Result: dist/md2pdf-app-<version>-<platform>.<dmg|exe|deb|rpm>. Each one also
-# holds the md2pdf command, built here for the same system. Needs a Rust
+# Result: dist/benzaiten-app-<version>-<platform>.<dmg|exe|deb|rpm>. Each one also
+# holds the benzaiten command, built here for the same system. Needs a Rust
 # toolchain, curl, and the packages of docs/installation.md on Linux. The command
 # line of Tauri is downloaded to target/release-tools, at a fixed version with a
 # fixed checksum.
@@ -148,7 +148,7 @@ cp "$assets_notice" "$tools/LICENSE-typst-assets.txt"
 # The same for the command as for the application (minimumSystemVersion).
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
-# build_command <target>: builds the md2pdf command, and writes the settings that
+# build_command <target>: builds the benzaiten command, and writes the settings that
 # add it to the installers.
 #
 # On Linux and macOS, it goes next to the program: /usr/bin, and Contents/MacOS
@@ -161,19 +161,19 @@ build_command() {
     *windows*)
       # The runtime of Visual C++ is not on every Windows.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" \
-        cargo build --release --locked --target "$target" --bin md2pdf
-      cp "$release_dir/md2pdf.exe" "$tools/md2pdf.exe"
+        cargo build --release --locked --target "$target" --bin benzaiten
+      cp "$release_dir/benzaiten.exe" "$tools/benzaiten.exe"
       place=",
-      \"$(native_path "$tools/md2pdf.exe")\": \"bin/md2pdf.exe\"
+      \"$(native_path "$tools/benzaiten.exe")\": \"bin/benzaiten.exe\"
     }"
       ;;
     *)
-      cargo build --release --locked --target "$target" --bin md2pdf
+      cargo build --release --locked --target "$target" --bin benzaiten
       # Tauri looks for the name of the target, and removes it.
-      cp "$release_dir/md2pdf" "$tools/md2pdf-$target"
+      cp "$release_dir/benzaiten" "$tools/benzaiten-$target"
       place="
     },
-    \"externalBin\": [\"$tools/md2pdf\"]"
+    \"externalBin\": [\"$tools/benzaiten\"]"
       ;;
   esac
   cat >"$tools/tauri.release.json" <<EOF
@@ -188,7 +188,7 @@ EOF
 
 mkdir -p dist
 for target in "${targets[@]}"; do
-  name=md2pdf-app-$version-$(platform_of "$target")
+  name=benzaiten-app-$version-$(platform_of "$target")
   bundle_dir=$target_dir/$target/release/bundle
   echo "==> Building $name"
   # An installer of an earlier version would be taken for the new one.
@@ -209,4 +209,4 @@ for target in "${targets[@]}"; do
 done
 
 echo "==> Done"
-ls -lh dist/md2pdf-app-*
+ls -lh dist/benzaiten-app-*

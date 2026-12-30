@@ -2985,7 +2985,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "md2pdf"
+name = "benzaiten"
 version = "0.7.0"
 dependencies = [
  "anyhow",
@@ -3022,11 +3022,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "md2pdf-app"
+name = "benzaiten-app"
 version = "0.7.0"
 dependencies = [
  "anyhow",
- "md2pdf",
+ "benzaiten",
  "percent-encoding",
  "serde",
  "serde_json",

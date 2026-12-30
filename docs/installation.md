@@ -1,6 +1,6 @@
 # Installation
 
-md2pdf comes as two programs: a desktop application, with an installer, and the `md2pdf`
+Benzaiten comes as two programs: a desktop application, with an installer, and the `benzaiten`
 command, which comes with the application or alone in an archive. This page compares them, then covers what follows the download,
 the other ways to install, and the shell completion.
 
@@ -21,8 +21,8 @@ same PDF.
 
 | | Desktop application | Command |
 | --- | --- | --- |
-| What it is | A window, with a preview of the pages | One program, `md2pdf`, for a terminal |
-| Files | `md2pdf-app-*`: `.exe`, `.dmg`, `.deb`, `.rpm` | In those of the application, or alone in `md2pdf-*`: `.tar.gz`, `.zip` on Windows |
+| What it is | A window, with a preview of the pages | One program, `benzaiten`, for a terminal |
+| Files | `benzaiten-app-*`: `.exe`, `.dmg`, `.deb`, `.rpm` | In those of the application, or alone in `benzaiten-*`: `.tar.gz`, `.zip` on Windows |
 | Installation | An installer, or a copy to Applications on macOS | [With the application](#the-command-of-the-application), or none: extract the archive |
 | Administrator rights | Only on Linux (`sudo`) | None, except to copy it to a system folder |
 | System | Windows, macOS 11, Ubuntu 22.04, Debian 12 or a recent Fedora, or later | Windows, macOS, any Linux, also without a screen |
@@ -35,7 +35,7 @@ same PDF.
 | [Nix](#nix) | No | Yes |
 | [Checksum](#check-the-download) | In `SHA256SUMS` | In `SHA256SUMS` |
 
-What is written in the header of a document or in `md2pdf.yaml` works in both.
+What is written in the header of a document or in `benzaiten.yaml` works in both.
 
 - **Install the application** on your own computer. Use the window to write documents, see
   their pages, export them and change your templates, and the command that comes with it
@@ -44,7 +44,7 @@ What is written in the header of a document or in `md2pdf.yaml` works in both.
   installers do not cover.
 
 Both read the same [storage folder](settings.md#storage-folder): a template created with
-the command is in the list of the application, and the `md2pdf.yaml` of this folder
+the command is in the list of the application, and the `benzaiten.yaml` of this folder
 counts for both.
 
 ## Install the download
@@ -58,9 +58,9 @@ counts for both.
 
 | System | Where the command is | To use it |
 | --- | --- | --- |
-| Windows | `%LOCALAPPDATA%\md2pdf\bin`, which the installer adds to the `PATH` of your user | Open a new terminal |
-| Debian, Ubuntu, Fedora | `/usr/bin/md2pdf` | Nothing to do |
-| macOS | In the application, with a link in `/usr/local/bin` | Choose "Install the md2pdf command", once |
+| Windows | `%LOCALAPPDATA%\Benzaiten\bin`, which the installer adds to the `PATH` of your user | Open a new terminal |
+| Debian, Ubuntu, Fedora | `/usr/bin/benzaiten` | Nothing to do |
+| macOS | In the application, with a link in `/usr/local/bin` | Choose "Install the benzaiten command", once |
 
 On macOS, the button is at the bottom of the first screen, without an open document. macOS
 asks for the password of an administrator, unless you can already write in
@@ -68,11 +68,11 @@ asks for the password of an administrator, unless you can already write in
 you move the application.
 
 The command is updated and removed with the application. On macOS, the link stays: remove
-it with `sudo rm /usr/local/bin/md2pdf`.
+it with `sudo rm /usr/local/bin/benzaiten`.
 
 If you installed the archive before, there are two commands, and the terminal takes the
-first one of the `PATH`: `md2pdf --version` gives its version. On Windows and Linux, delete
-the program that you had copied. On macOS, the button reads "Replace the installed md2pdf
+first one of the `PATH`: `benzaiten --version` gives its version. On Windows and Linux, delete
+the program that you had copied. On macOS, the button reads "Replace the installed benzaiten
 command", and does it.
 
 ## If the system blocks the first run
@@ -83,15 +83,15 @@ run:
 | System | Application | Command |
 | --- | --- | --- |
 | Windows | "More info", then "Run anyway", when you run the installer | The same, when you run the program |
-| macOS | "Open Anyway" in the settings ([all the steps](app.md#first-launch)) | `xattr -d com.apple.quarantine md2pdf` in the extracted folder |
+| macOS | "Open Anyway" in the settings ([all the steps](app.md#first-launch)) | `xattr -d com.apple.quarantine benzaiten` in the extracted folder |
 | Linux | Nothing blocks it | Nothing blocks it |
 
 If macOS blocks the [command of the application](#the-command-of-the-application), run
-`xattr -d com.apple.quarantine /Applications/md2pdf.app/Contents/MacOS/md2pdf`.
+`xattr -d com.apple.quarantine /Applications/Benzaiten.app/Contents/MacOS/benzaiten`.
 
 ## Check the download
 
-`SHA256SUMS`, on the [releases page](https://github.com/Goshka49/md2pdf/releases),
+`SHA256SUMS`, on the [releases page](https://github.com/Goshka49/benzaiten/releases),
 holds the checksums of the installers and of the archives. In the folder of your file:
 
 ```bash
@@ -106,8 +106,8 @@ In PowerShell, `Get-FileHash <file>` prints the value to compare with the one of
 Neither program updates itself.
 
 - **Application**: install the new version over the old one. To uninstall it, use
-  Settings > Apps on Windows, move md2pdf from Applications to the Trash on macOS, or run
-  `sudo apt remove md2pdf` or `sudo dnf remove md2pdf` on Linux. Its command [goes with
+  Settings > Apps on Windows, move Benzaiten from Applications to the Trash on macOS, or run
+  `sudo apt remove benzaiten` or `sudo dnf remove benzaiten` on Linux. Its command [goes with
   it](#the-command-of-the-application).
 - **Command alone**: replace the program by the one of the new archive, or delete it.
 
@@ -122,14 +122,14 @@ On Linux and on Macs with an Apple chip, with flakes enabled:
 
 ```bash
 # try it without installing
-nix run github:Goshka49/md2pdf -- input.md
+nix run github:Goshka49/benzaiten -- input.md
 # install it
-nix profile install github:Goshka49/md2pdf
+nix profile install github:Goshka49/benzaiten
 ```
 
 In a NixOS or Home Manager flake, add the input
-`md2pdf.url = "github:Goshka49/md2pdf"` and the package
-`md2pdf.packages.${system}.default`. The first installation compiles the program.
+`benzaiten.url = "github:Goshka49/benzaiten"` and the package
+`benzaiten.packages.${system}.default`. The first installation compiles the program.
 
 ## From source
 
@@ -139,7 +139,7 @@ With a recent stable Rust toolchain:
 
 ```bash
 cargo build --release
-# binary: target/release/md2pdf
+# binary: target/release/benzaiten
 ```
 
 ### Desktop application
@@ -159,7 +159,7 @@ Then, on each system (in Git Bash on Windows):
 
 ```bash
 scripts/build-app.sh
-# installers: dist/md2pdf-app-<version>-<platform>
+# installers: dist/benzaiten-app-<version>-<platform>
 ```
 
 ## Shell completion
@@ -169,20 +169,20 @@ built-in templates and those of your [storage folder](settings.md#storage-folder
 list is read as you type, so a new template appears at once. With `./` or another path,
 Tab completes folders. Options and files are completed too.
 
-`md2pdf` must be in your `PATH`. The Nix package installs the bash, zsh and fish
+`benzaiten` must be in your `PATH`. The Nix package installs the bash, zsh and fish
 completions by itself. Otherwise, run the lines for your shell once, then open a
 new terminal:
 
 ```bash
 # bash
-echo 'eval "$(md2pdf --completions bash)"' >> ~/.bashrc
+echo 'eval "$(benzaiten --completions bash)"' >> ~/.bashrc
 
 # zsh
-echo 'eval "$(md2pdf --completions zsh)"' >> ~/.zshrc
+echo 'eval "$(benzaiten --completions zsh)"' >> ~/.zshrc
 
 # fish
 mkdir -p ~/.config/fish/completions
-echo 'md2pdf --completions fish | source' > ~/.config/fish/completions/md2pdf.fish
+echo 'benzaiten --completions fish | source' > ~/.config/fish/completions/benzaiten.fish
 ```
 
 In zsh, the line must come after `compinit`. If your `~/.zshrc` does not set up
@@ -192,7 +192,7 @@ In PowerShell, the first line creates the profile file if it is missing:
 
 ```powershell
 if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Path $PROFILE -Force }
-Add-Content $PROFILE 'md2pdf --completions powershell | Out-String | Invoke-Expression'
+Add-Content $PROFILE 'benzaiten --completions powershell | Out-String | Invoke-Expression'
 ```
 
-`md2pdf --completions elvish` prints the script for Elvish.
+`benzaiten --completions elvish` prints the script for Elvish.

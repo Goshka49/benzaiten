@@ -6,7 +6,7 @@ work in these files: see [Templates](templates.md#keys-of-a-template).
 
 - [Title and metadata](#title-and-metadata)
 - [Checks](#checks)
-- [Shared settings: `md2pdf.yaml`](#shared-settings-md2pdfyaml)
+- [Shared settings: `benzaiten.yaml`](#shared-settings-benzaitenyaml)
 - [Files that a document can read](#files-that-a-document-can-read)
 - [Storage folder](#storage-folder)
 - [Language](#language)
@@ -45,7 +45,7 @@ Other keys have their own guide: `math` ([formulas](math.md#settings)), `mermaid
 ([PDF standards](pdf-standards.md)) and `attachments` ([attached
 files](attachments.md)).
 
-All keys, including those unknown to md2pdf, are passed to the template. Values
+All keys, including those unknown to Benzaiten, are passed to the template. Values
 are kept as written: `1.10` stays `1.10`, and a date keeps your format. Full
 example: [`examples/report.md`](../examples/report.md).
 
@@ -70,9 +70,9 @@ colors with quotes, `"#1f5fa8"`: without them, YAML reads a comment.
 
 With `--strict`, warnings are errors too.
 
-## Shared settings: `md2pdf.yaml`
+## Shared settings: `benzaiten.yaml`
 
-The same keys, without the `---`, can be written once in an `md2pdf.yaml` file,
+The same keys, without the `---`, can be written once in a `benzaiten.yaml` file,
 in the document folder or a parent folder (the nearest one is used):
 
 ```yaml
@@ -81,11 +81,11 @@ author: Camille Example
 organization: Example Ltd
 ```
 
-For settings common to all your documents, put an `md2pdf.yaml` in the
+For settings common to all your documents, put a `benzaiten.yaml` in the
 [storage folder](#storage-folder).
 
-Precedence: command line, document header, `md2pdf.yaml` of the nearest folder,
-`md2pdf.yaml` of the storage folder, then the template. A path is relative to the
+Precedence: command line, document header, `benzaiten.yaml` of the nearest folder,
+`benzaiten.yaml` of the storage folder, then the template. A path is relative to the
 file that contains it.
 
 ## Files that a document can read
@@ -93,12 +93,12 @@ file that contains it.
 A PDF is made to be shared, and a Markdown file can come from someone else. So a
 document cannot copy the other files of your computer into the PDF: the images,
 pages and templates that it names must be in its folder or below. In the same way,
-an `md2pdf.yaml` file and a template only name files of their own folder, and Typst
+a `benzaiten.yaml` file and a template only name files of their own folder, and Typst
 code reads nothing else. A link that leads outside does not count as inside. In the
 same way, a PDF is not written through a link that leaves its folder, unless
 `--output` names it.
 
-A page (`cover`, `last-page`, `header`...) of an `md2pdf.yaml` in a parent folder does
+A page (`cover`, `last-page`, `header`...) of a `benzaiten.yaml` in a parent folder does
 not open this folder to the documents: only the page and the files that it names can be
 read. In a `.typ` page, write the names of these files in full, such as
 `image("images/logo.png")`: a name that the code puts together is not found.
@@ -106,14 +106,14 @@ read. In a `.typ` page, write the names of these files in full, such as
 To use a shared folder, such as `../images`, allow it:
 
 ```bash
-md2pdf docs/guide.md --allow images
+benzaiten docs/guide.md --allow images
 ```
 
 The warning about a refused file gives the option to add, except when it would open a
 whole disk or your personal folder. A folder that does not exist gives a warning too, and
 the PDF is still made.
 
-For all your documents, list the folders in the `md2pdf.yaml` of the
+For all your documents, list the folders in the `benzaiten.yaml` of the
 [storage folder](#storage-folder). This key is ignored anywhere else:
 
 ```yaml
@@ -121,7 +121,7 @@ allow: [/home/camille/brand, /home/camille/images]
 ```
 
 The templates of the storage folder can be called by any document, and the
-`md2pdf.yaml` of that folder can name any file: only you write there. When the
+`benzaiten.yaml` of that folder can name any file: only you write there. When the
 settings come from a parent folder, a note tells which file is used.
 
 ## Storage folder
@@ -131,13 +131,13 @@ and the [desktop application](app.md) use the same folder:
 
 | System | Folder |
 | --- | --- |
-| Linux | `~/.config/md2pdf`, or `$XDG_CONFIG_HOME/md2pdf` when this variable is set |
-| macOS | `~/Library/Application Support/md2pdf`, then `~/.config/md2pdf` |
-| Windows | `%APPDATA%\md2pdf` |
+| Linux | `~/.config/benzaiten`, or `$XDG_CONFIG_HOME/benzaiten` when this variable is set |
+| macOS | `~/Library/Application Support/benzaiten`, then `~/.config/benzaiten` |
+| Windows | `%APPDATA%\benzaiten` |
 
 ```text
-md2pdf/
-  md2pdf.yaml          # settings for all documents
+benzaiten/
+  benzaiten.yaml          # settings for all documents
   templates/
     my-brand/          # one folder per template, used with -t my-brand
     reports/

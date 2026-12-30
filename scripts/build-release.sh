@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the release archives of md2pdf for every platform, from Linux x86_64.
+# Builds the release archives of Benzaiten for every platform, from Linux x86_64.
 #
 #   scripts/build-release.sh                      all targets
 #   scripts/build-release.sh <target> [...]       only these Rust targets
 #
-# Result: dist/md2pdf-<version>-<platform>.tar.gz (.zip for Windows) and
+# Result: dist/benzaiten-<version>-<platform>.tar.gz (.zip for Windows) and
 # dist/SHA256SUMS. Needs rustup, a C compiler for the host (cc), curl, unzip,
 # and zip for Windows. Zig and cargo-zigbuild are downloaded to
 # target/release-tools, at a fixed version with a fixed checksum.
@@ -110,21 +110,22 @@ export SOURCE_DATE_EPOCH=$epoch
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
 mkdir -p dist
-[ $# -gt 0 ] || rm -f dist/md2pdf-* dist/SHA256SUMS
+[ $# -gt 0 ] || rm -f dist/benzaiten-* dist/SHA256SUMS
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 
 for target in "${targets[@]}"; do
-  name=md2pdf-$version-$(platform_of "$target")
+  name=benzaiten-$version-$(platform_of "$target")
   echo "==> Building $name"
   "$zigbuild" zigbuild --release --locked --target "$target"
 
   mkdir "$staging/$name"
-  binary=md2pdf
-  case "$target" in *windows*) binary=md2pdf.exe ;; esac
+  binary=benzaiten
+  case "$target" in *windows*) binary=benzaiten.exe ;; esac
   install -m 755 "$target_dir/$target/release/$binary" "$staging/$name/"
   # The archive holds no other page: the links go to the files of this version.
-  sed -E "s#\]\(([^):\#][^):]*)\)#](https://github.com/Goshka49/md2pdf/blob/v$version/\1)#g" \
+  # The banner is left out.
+  sed -E "/^!\[/d; s#\]\(([^):\#][^):]*)\)#](https://github.com/Goshka49/benzaiten/blob/v$version/\1)#g" \
     README.md >"$staging/$name/README.md"
   chmod 644 "$staging/$name/README.md"
   install -m 644 LICENSE "$staging/$name/"
@@ -150,6 +151,6 @@ for target in "${targets[@]}"; do
   fi
 done
 
-(cd dist && sha256sum "md2pdf-$version-"* >SHA256SUMS)
+(cd dist && sha256sum "benzaiten-$version-"* >SHA256SUMS)
 echo "==> Done"
 ls -lh dist

@@ -17,7 +17,7 @@ pub enum Value {
     Text(String),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
-    /// Typst code already produced by md2pdf.
+    /// Typst code already produced by Benzaiten.
     Typst(String),
 }
 
@@ -138,7 +138,7 @@ pub fn split(document: &str) -> Result<(Metadata, &str)> {
     Ok((Metadata::default(), document))
 }
 
-/// Parses a shared settings file (`md2pdf.yaml`).
+/// Parses a shared settings file (`benzaiten.yaml`).
 pub fn parse_file(yaml: &str) -> Result<Metadata> {
     // Some editors of Windows write this mark at the start of a file.
     let yaml = yaml.strip_prefix('\u{feff}').unwrap_or(yaml);

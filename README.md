@@ -1,10 +1,12 @@
-# md2pdf
+# Benzaiten
+
+![Benzaiten: the goddess with her lute, and a Markdown page that becomes a PDF](docs/images/banner.png)
 
 **Markdown to PDF** converter in Rust, with an embedded Typst engine: a desktop
 application or a command in a single file, with no LaTeX and no browser to install.
 
 - **No header required**: the title is the one of the document. A YAML header
-  adds the author, confidentiality, revisions, and so on, and an `md2pdf.yaml`
+  adds the author, confidentiality, revisions, and so on, and a `benzaiten.yaml`
   file holds the settings shared by a folder, or by all your documents.
 - **Company templates** (`--template`): cover, table of contents, header, footer
   and last page, in a plain folder, without code. Once stored, a template is
@@ -33,7 +35,7 @@ There are two programs, with the same engine and the same PDF:
 
 | | [Desktop application](#desktop-application) | [Command](#command) |
 | --- | --- | --- |
-| Files | `md2pdf-app-*`: an installer, which also holds the command | `md2pdf-*`: an archive with one program |
+| Files | `benzaiten-app-*`: an installer, which also holds the command | `benzaiten-*`: an archive with one program |
 | For | Writing a document and seeing its pages | Several files, scripts, CI, servers |
 | Only there | Preview, export with a click, forms to change a template | `--merge`, `--watch`, all the options |
 
@@ -45,64 +47,64 @@ comparison](docs/installation.md#application-or-command).
 ### Desktop application
 
 Download the installer from the
-[releases page](https://github.com/Goshka49/md2pdf/releases):
+[releases page](https://github.com/Goshka49/benzaiten/releases):
 
 | Computer | Installer |
 | --- | --- |
-| Windows | `md2pdf-app-<version>-windows-x86_64.exe` |
-| Mac with an Apple chip (M1 and later) | `md2pdf-app-<version>-macos-arm64.dmg` |
-| Mac with an Intel chip | `md2pdf-app-<version>-macos-x86_64.dmg` |
-| Linux, Intel or AMD | `md2pdf-app-<version>-linux-x86_64.deb` or `.rpm` |
-| Linux, ARM | `md2pdf-app-<version>-linux-arm64.deb` or `.rpm` |
+| Windows | `benzaiten-app-<version>-windows-x86_64.exe` |
+| Mac with an Apple chip (M1 and later) | `benzaiten-app-<version>-macos-arm64.dmg` |
+| Mac with an Intel chip | `benzaiten-app-<version>-macos-x86_64.dmg` |
+| Linux, Intel or AMD | `benzaiten-app-<version>-linux-x86_64.deb` or `.rpm` |
+| Linux, ARM | `benzaiten-app-<version>-linux-arm64.deb` or `.rpm` |
 
 The [guide of the application](docs/app.md) shows how to install and use it. Windows and
 macOS ask you to confirm the [first launch](docs/app.md#first-launch).
 
-The `md2pdf` command is then ready in a new terminal on Windows and Linux. On macOS,
-choose "Install the md2pdf command" on the first screen of the application.
+The `benzaiten` command is then ready in a new terminal on Windows and Linux. On macOS,
+choose "Install the benzaiten command" on the first screen of the application.
 
 ### Command
 
 For the command without the application, on a server for example, download the archive for
-your computer from the [releases page](https://github.com/Goshka49/md2pdf/releases):
+your computer from the [releases page](https://github.com/Goshka49/benzaiten/releases):
 
 | Computer | Archive |
 | --- | --- |
-| Windows | `md2pdf-<version>-windows-x86_64.zip` |
-| Mac with an Apple chip (M1 and later) | `md2pdf-<version>-macos-arm64.tar.gz` |
-| Mac with an Intel chip | `md2pdf-<version>-macos-x86_64.tar.gz` |
-| Linux, Intel or AMD | `md2pdf-<version>-linux-x86_64.tar.gz` |
-| Linux, ARM | `md2pdf-<version>-linux-arm64.tar.gz` |
+| Windows | `benzaiten-<version>-windows-x86_64.zip` |
+| Mac with an Apple chip (M1 and later) | `benzaiten-<version>-macos-arm64.tar.gz` |
+| Mac with an Intel chip | `benzaiten-<version>-macos-x86_64.tar.gz` |
+| Linux, Intel or AMD | `benzaiten-<version>-linux-x86_64.tar.gz` |
+| Linux, ARM | `benzaiten-<version>-linux-arm64.tar.gz` |
 
-Extract it: the `md2pdf` program (`md2pdf.exe` on Windows) works on its own, with
+Extract it: the `benzaiten` program (`benzaiten.exe` on Windows) works on its own, with
 nothing else to install. Run it from a terminal, or move it to a folder of your
 `PATH` to call it from anywhere, for example on Linux and macOS:
 
 ```bash
-tar xzf md2pdf-<version>-linux-x86_64.tar.gz
-sudo install md2pdf-<version>-linux-x86_64/md2pdf /usr/local/bin/
+tar xzf benzaiten-<version>-linux-x86_64.tar.gz
+sudo install benzaiten-<version>-linux-x86_64/benzaiten /usr/local/bin/
 ```
 
 The binaries are not signed by a registered publisher: if the system blocks the
 first run, see [what to do](docs/installation.md#if-the-system-blocks-the-first-run).
 
-With Nix, `nix run github:Goshka49/md2pdf -- input.md` runs the program without
+With Nix, `nix run github:Goshka49/benzaiten -- input.md` runs the program without
 installing it. The [installation guide](docs/installation.md) also covers building
 from source and the completion of options and template names in your shell.
 
 ## Quick start
 
 ```bash
-md2pdf input.md                      # writes input.pdf
-md2pdf input.md -o output.pdf
-md2pdf *.md -o pdf/                  # one PDF per file, in the folder pdf
-md2pdf --merge a.md b.md -o all.pdf  # a single PDF from several files
-md2pdf input.md --watch              # again at each change of the file
-md2pdf - < input.md > output.pdf     # standard input and output
-md2pdf input.md --template report    # cover, contents, revision history
-md2pdf input.md -t my-brand          # your own template, by its name
-md2pdf input.md -t ./my-brand        # template in a folder of your choice
-md2pdf input.md --style style.typ    # your own Typst style
+benzaiten input.md                      # writes input.pdf
+benzaiten input.md -o output.pdf
+benzaiten *.md -o pdf/                  # one PDF per file, in the folder pdf
+benzaiten --merge a.md b.md -o all.pdf  # a single PDF from several files
+benzaiten input.md --watch              # again at each change of the file
+benzaiten - < input.md > output.pdf     # standard input and output
+benzaiten input.md --template report    # cover, contents, revision history
+benzaiten input.md -t my-brand          # your own template, by its name
+benzaiten input.md -t ./my-brand        # template in a folder of your choice
+benzaiten input.md --style style.typ    # your own Typst style
 ```
 
 The title is the only level 1 heading, at the top of the document (`# My title`),
@@ -111,7 +113,7 @@ and nothing else is required.
 ## A short tour
 
 **Settings.** An optional YAML header describes the document. The same keys can be
-shared in an [`md2pdf.yaml`](docs/settings.md#shared-settings-md2pdfyaml) file:
+shared in an [`benzaiten.yaml`](docs/settings.md#shared-settings-benzaitenyaml) file:
 
 ```yaml
 ---
@@ -128,8 +130,8 @@ LibreOffice
 document](docs/templates.md#start-from-a-word-or-libreoffice-document):
 
 ```bash
-md2pdf --new-template my-brand       # add --from "Company template.dotx" to copy its look
-md2pdf document.md --template my-brand
+benzaiten --new-template my-brand       # add --from "Company template.dotx" to copy its look
+benzaiten document.md --template my-brand
 ```
 
 **Layout.** When the automatic layout is not enough,
@@ -189,8 +191,8 @@ files to convert or a file that is not a PDF.
 
 ### Standard input and output
 
-`md2pdf -` writes the PDF to the standard output, unless `-o` names a file. Images and
-`md2pdf.yaml` are looked up from the current folder. `md2pdf input.md -o -` writes to
+`benzaiten -` writes the PDF to the standard output, unless `-o` names a file. Images and
+`benzaiten.yaml` are looked up from the current folder. `benzaiten input.md -o -` writes to
 the standard output too. In Windows PowerShell, which can change the data sent through
 `>` or `|`, prefer `-o output.pdf`.
 
@@ -211,13 +213,13 @@ the standard output too. In Windows PowerShell, which can change the data sent t
 | [Merge](docs/merge.md) | One PDF from several files. |
 | [Watch](docs/watch.md) | PDF converted again at each change. |
 | [Remote images](docs/remote-images.md) | Images of the web, on request. |
-| [Settings](docs/settings.md) | Metadata, `md2pdf.yaml`, files a document can read, storage folder, language. |
+| [Settings](docs/settings.md) | Metadata, `benzaiten.yaml`, files a document can read, storage folder, language. |
 | [Templates](docs/templates.md) | Built-in and company templates, all the keys, import from Word or LibreOffice, choices, Typst, style. |
 | [Contributing](CONTRIBUTING.md) | Development, tests, releases, proposing a change, reporting a security problem. |
 
 ## License
 
-md2pdf is released under the MIT license, see [`LICENSE`](LICENSE). The embedded
+Benzaiten is released under the MIT license, see [`LICENSE`](LICENSE). The embedded
 IBM Plex Sans fonts are under the OFL, see
 [`templates/report/fonts/LICENSE.txt`](templates/report/fonts/LICENSE.txt). The
 release archives and the installers also carry the licenses of the embedded fonts. The

@@ -142,7 +142,7 @@ impl TypstWriter<'_, '_> {
                 self.push_text("??");
                 return;
             };
-            let number = format!("#md2pdf-number(\"{label}\", bare: {bare})");
+            let number = format!("#benzaiten-number(\"{label}\", bare: {bare})");
             if self.in_link {
                 self.out.push_str(&format!("{number};"));
             } else {
@@ -169,7 +169,7 @@ impl TypstWriter<'_, '_> {
             args.push_str(&format!("refs: ({refs}), links: {}, ", !self.in_link));
         }
         self.out.push_str(&format!(
-            "#md2pdf-math({args}\"{}\", \"{}\");",
+            "#benzaiten-math({args}\"{}\", \"{}\");",
             escape_string(&formula.code),
             escape_string(source)
         ));

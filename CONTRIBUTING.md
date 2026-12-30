@@ -8,8 +8,8 @@
 
 ## Propose a change
 
-For a bug or an idea, open an [issue](https://github.com/Goshka49/md2pdf/issues).
-For a bug, give the version (`md2pdf --version`), the system, the message and the
+For a bug or an idea, open an [issue](https://github.com/Goshka49/benzaiten/issues).
+For a bug, give the version (`benzaiten --version`), the system, the message and the
 smallest Markdown file that shows the problem, without private content.
 
 To change the code or the documentation, open a pull request to `main`:
@@ -22,7 +22,7 @@ To change the code or the documentation, open a pull request to `main`:
 ## Report a security problem
 
 Do not open a public issue. Use the private form of GitHub: on the
-[Security page](https://github.com/Goshka49/md2pdf/security) of the repository,
+[Security page](https://github.com/Goshka49/benzaiten/security) of the repository,
 choose "Report a vulnerability". Only the maintainers see the report.
 
 A document that reads a file outside the [allowed
@@ -44,11 +44,11 @@ needs the [packages of its system](docs/installation.md#desktop-application). It
 own:
 
 ```bash
-cargo run -p md2pdf-app
-cargo test -p md2pdf-app
+cargo run -p benzaiten-app
+cargo test -p benzaiten-app
 cargo test --lib --features preview preview    # images of the pages
-cargo fmt -p md2pdf-app
-cargo clippy -p md2pdf-app --all-targets -- -D warnings
+cargo fmt -p benzaiten-app
+cargo clippy -p benzaiten-app --all-targets -- -D warnings
 cargo check --lib --no-default-features    # the library, without the command line
 ```
 
@@ -114,7 +114,7 @@ The engine is a library. The command line and the desktop application both use i
 - `templates/`: built-in templates. `report` uses the IBM Plex Sans font (OFL
   license, see `templates/report/fonts/LICENSE.txt`).
 
-Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
+Desktop application, with [Tauri](https://tauri.app) (crate `benzaiten-app`):
 
 - `app/src/worker.rs`: starts the engine in a process of its own, gives it the orders and
   stops it.
@@ -124,7 +124,7 @@ Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
   documents of its preview.
 - `app/src/pages.rs`: pages of the preview, as images.
 - `app/src/commands.rs`: commands that the interface can call.
-- `app/src/command_link.rs`: link to the `md2pdf` command, that a button makes on macOS.
+- `app/src/command_link.rs`: link to the `benzaiten` command, that a button makes on macOS.
 - `app/src/path_variable.rs`, `app/windows/hooks.nsh`: folder of the command in the `PATH`,
   for the installer of Windows.
 - `app/ui/`: interface, in HTML, CSS and JavaScript. `backend.js` is the only file that
@@ -132,10 +132,9 @@ Desktop application, with [Tauri](https://tauri.app) (crate `md2pdf-app`):
   the preview that they share, and `editor/` the forms of the templates.
 - `app/tauri.conf.json`, `app/capabilities/`: window, content policy, installers, and
   what the interface is allowed to do.
-- `app/icons/`: icons, all made from `icon.svg` and `icon-macos.svg`. After a change, run
-  `cargo-tauri icon <file> -o <folder>` for each, then copy `icon.icns` from the macOS one
-  and the other files of the folder from `icon.svg`. `scripts/build-app.sh` downloads
-  `cargo-tauri` to `target/release-tools/`.
+- `app/icons/`: icons, all made from `icon.svg` and `icon-small.svg`, which has fewer
+  details for the small sizes. After a change, run `scripts/make-icons.py`, which needs
+  `rsvg-convert`. It also makes `app/ui/logo.png`.
 
 The [design of the application](docs/superpowers/specs/2026-12-28-desktop-app-design.md)
 and the one of the

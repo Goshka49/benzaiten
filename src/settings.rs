@@ -170,7 +170,7 @@ const ELEMENT: Kind = Group(&[
     ("border", OrFalse(&Color)),
 ]);
 
-/// Keys read by md2pdf itself, whatever the template.
+/// Keys read by Benzaiten itself, whatever the template.
 const COMMON: Keys = &[
     ("template", Text),
     ("lang", Lang),
@@ -233,7 +233,7 @@ const BUILT_IN: Keys = &[
     ("labels", Texts),
 ];
 
-/// Keys that md2pdf uses itself, whatever the code of the template does with them.
+/// Keys that Benzaiten uses itself, whatever the code of the template does with them.
 const ALWAYS_USED: &[&str] = &["lang", "math"];
 
 /// Known keys that the `default` template does not use.

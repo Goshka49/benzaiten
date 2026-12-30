@@ -4,9 +4,9 @@
 use std::fs;
 use std::path::Path;
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, run, Args};
 use clap::Parser as _;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, run, Args};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use typst::layout::{Frame, FrameItem};
 
@@ -42,7 +42,7 @@ fn try_render(dir: &Path, md: &str) -> Result<Output, String> {
     let input = dir.join("doc.md");
     fs::write(&input, md).unwrap();
     let style = dir.join("style.typ");
-    let args = Args::parse_from([Path::new("md2pdf"), &input, Path::new("--style"), &style]);
+    let args = Args::parse_from([Path::new("benzaiten"), &input, Path::new("--style"), &style]);
     let doc = prepare(&args).map_err(|e| format!("{e:#}"))?;
     let pages = compile_doc(&doc.source, &doc.access, &doc.template)
         .map_err(|e| format!("{e:#}\n{}", doc.source))?;
@@ -717,7 +717,7 @@ fn heading_with_backticks_reaches_the_table_of_contents() {
     let dir = folder();
     let input = dir.path().join("doc.md");
     fs::write(&input, "# T\n\n## ``a`b #panic()``\n\ntext").unwrap();
-    let mut args = Args::parse_from([Path::new("md2pdf"), &input]);
+    let mut args = Args::parse_from([Path::new("benzaiten"), &input]);
     args.toc = true;
     run(args).unwrap();
     assert!(dir.path().join("doc.pdf").exists());
@@ -1040,7 +1040,7 @@ fn rightmost(dir: &Path, md: &str, template: &str) -> f64 {
     }
     let input = dir.join("doc.md");
     fs::write(&input, md).unwrap();
-    let args = ["md2pdf", "-t", template, input.to_str().unwrap()];
+    let args = ["benzaiten", "-t", template, input.to_str().unwrap()];
     let doc = prepare(&Args::parse_from(args)).unwrap();
     let pages = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
     let ends = pages.pages().iter().map(|page| {
@@ -1159,7 +1159,7 @@ fn a_table_tells_what_it_does_not_show() {
     for y in 0..60_010 {
         md.push_str(&format!("| {y} |\n"));
     }
-    let result = md2pdf::convert::convert(&md, &Default::default());
+    let result = benzaiten::convert::convert(&md, &Default::default());
     let message = "table with more than 60000 cells: its last 11 rows are not shown";
     assert_eq!(result.warnings, [message]);
     assert!(result.body.contains(message));

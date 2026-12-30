@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use md2pdf::output;
+use benzaiten::output;
 
 use crate::protocol::{self, Event, Level, Message, Order, Report, Request, Step};
 use crate::{engine, lock};
@@ -60,7 +60,7 @@ impl Program {
             .stdout(Stdio::piped());
         // The name in the list of the processes.
         #[cfg(unix)]
-        std::os::unix::process::CommandExt::arg0(&mut command, "md2pdf-app");
+        std::os::unix::process::CommandExt::arg0(&mut command, "benzaiten-app");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -262,7 +262,7 @@ impl State {
         self.lost(Step::Failed {
             messages: vec![Message {
                 level: Level::Error,
-                text: md2pdf::printable(error),
+                text: benzaiten::printable(error),
                 fix: None,
             }],
         });

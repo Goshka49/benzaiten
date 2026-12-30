@@ -1,6 +1,6 @@
 # Installation report
 
-Demonstration of the **Markdown to PDF** conversion with `md2pdf`.
+Demonstration of the **Markdown to PDF** conversion with `benzaiten`.
 
 ## Context
 

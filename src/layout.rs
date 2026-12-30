@@ -27,7 +27,7 @@ pub struct BlockLayout {
     /// Reference to an element without a number, or empty list.
     pub missing: bool,
     /// Widths of a table, as a Typst array: the one of its longest lines and, if
-    /// a page is too narrow for it, what `md2pdf-limits` gives.
+    /// a page is too narrow for it, what `benzaiten-limits` gives.
     pub sizes: Option<String>,
     /// Length of a word that fits in each column of a long table, if some words have
     /// to be split, in the unit of `lengths`. Zero for a column where all of them fit.
@@ -36,14 +36,14 @@ pub struct BlockLayout {
     pub unfit: bool,
 }
 
-const LABEL: &str = "md2pdf-layout";
+const LABEL: &str = "benzaiten-layout";
 
 /// Typst functions of the probes. Beyond half a page, a table may be split:
 /// keeping it whole would leave a large gap.
 ///
 /// Each probe is on its own, so that `--watch` only measures those that change.
 const HELPERS: &str = r#"
-#let md2pdf-probe(run) = context {
+#let benzaiten-probe(run) = context {
   let margin-of(side) = {
     let m = page.margin
     if type(m) == dictionary {
@@ -63,7 +63,7 @@ const HELPERS: &str = r#"
   // A code block is too wide if its lines wrap: only the longest one counts,
   // unless the code of the user changes the look of some lines.
   let code-probe(content) = {
-    if md2pdf-plain {
+    if benzaiten-plain {
       let longest(a, b) = if b.len() > a.len() { b } else { a }
       content = raw(block: true, content.text.split("\n").fold("", longest))
     }
@@ -87,19 +87,19 @@ const HELPERS: &str = r#"
   ) = {
     let natural = if long and merged { (width: calc.inf * 1pt) } else { measure(content) }
     if long { natural.width *= 1.02 }
-    let simple = simple and md2pdf-plain and not merged
+    let simple = simple and benzaiten-plain and not merged
     let tall(w, h) = if long { true } else if simple and natural.width <= w {
       natural.height > h / 2
     } else {
       height(content, w) > h / 2
     }
-    let known = md2pdf-alone and not merged and (md2pdf-plain or not captioned)
+    let known = benzaiten-alone and not merged and (benzaiten-plain or not captioned)
     let limits = if known and natural.width > calc.min(w, lw) {
-      md2pdf-limits(words, content)
+      benzaiten-limits(words, content)
     } else { () }
     // The words need about the room of their lines, or less.
     let wide = if simple and natural.width + words.len() * 0.25em.to-absolute() <= w { false } else {
-      let min = if limits != () { limits.first() } else { md2pdf-min-widths(words) }
+      let min = if limits != () { limits.first() } else { benzaiten-min-widths(words) }
       min.sum() > w
     }
     let landscape = page in ("landscape", "any") or (page == "auto" and wide)
@@ -108,11 +108,11 @@ const HELPERS: &str = r#"
     let (cuts, unfit) = ((), false)
     if long and not merged {
       let (min, inset) = if limits != () { (limits.first(), limits.last()) } else {
-        (md2pdf-min-widths(words), md2pdf-column-width(([],)))
+        (benzaiten-min-widths(words), benzaiten-column-width(([],)))
       }
       if min.sum() > room {
         let em = 1em.to-absolute()
-        let widths = md2pdf-share(min.map(_ => 0pt), min, room)
+        let widths = benzaiten-share(min.map(_ => 0pt), min, room)
         unfit = calc.min(..widths) < inset + 0.5 * em
         if known {
           cuts = widths.zip(min, lengths).map(((width, min, length)) => {
@@ -134,7 +134,7 @@ const HELPERS: &str = r#"
   }
   // A reference finds no number, or a list nothing.
   let missing-probe(is-missing) = (false, false, false, is-missing)
-  [#metadata(run(table-probe, code-probe, missing-probe, w, lw))<md2pdf-layout>]
+  [#metadata(run(table-probe, code-probe, missing-probe, w, lw))<benzaiten-layout>]
 }
 "#;
 
@@ -175,10 +175,10 @@ pub fn probe_markup<'p>(probes: impl Iterator<Item = &'p str>, plain: bool, alon
     };
     let calls = probes.map(|probe| {
         let run = format!("(table-probe, code-probe, missing-probe, w, lw) => {probe}");
-        format!("{start}md2pdf-probe({run}){end}\n\n")
+        format!("{start}benzaiten-probe({run}){end}\n\n")
     });
     format!(
-        "\n\n#let md2pdf-plain = {plain}\n#let md2pdf-alone = {alone}\n{page}{HELPERS}\n{}",
+        "\n\n#let benzaiten-plain = {plain}\n#let benzaiten-alone = {alone}\n{page}{HELPERS}\n{}",
         calls.collect::<String>()
     )
 }
@@ -205,11 +205,11 @@ pub fn is_alone(probe: &str) -> bool {
         "linebreak",
         "link",
         "list",
-        "md2pdf-diagram",
-        "md2pdf-fit",
-        "md2pdf-kbd",
-        "md2pdf-math",
-        "md2pdf-split",
+        "benzaiten-diagram",
+        "benzaiten-fit",
+        "benzaiten-kbd",
+        "benzaiten-math",
+        "benzaiten-split",
         "quote",
         "raw",
         "rgb",
@@ -235,7 +235,7 @@ pub fn is_alone(probe: &str) -> bool {
                 // A formula on its own line can have a number, and any one can refer
                 // to others.
                 let named = node.children().flat_map(|args| args.children());
-                let numbered = name == "md2pdf-math"
+                let numbered = name == "benzaiten-math"
                     && named.filter(|arg| arg.kind() == Named).any(|arg| {
                         let is = |child: Option<&SyntaxNode>, text| {
                             child.is_some_and(|child| child.leaf_text() == text)
@@ -446,23 +446,23 @@ mod tests {
     fn a_block_without_a_reference_is_measured_alone() {
         for probe in [
             r#"table-probe((([*a*], [#raw("x");]),), table(columns: 1, table.header([a]), [\#b #emph[c];]))"#,
-            r#"table-probe((), table(columns: 1, [#link("https://a.b")[c] #md2pdf-math(block: false, "x", "x");]))"#,
+            r#"table-probe((), table(columns: 1, [#link("https://a.b")[c] #benzaiten-math(block: false, "x", "x");]))"#,
             r#"code-probe(raw(block: true, "x x\nx #footnote[a] <b>"))"#,
             "((900 / 16 * 1em).to-absolute() > 1.6 * w and lw > w, false, false)",
         ] {
             assert!(is_alone(probe), "{probe}");
         }
-        assert!(!is_alone("missing-probe(md2pdf-is-missing(\"a\"))"));
+        assert!(!is_alone("missing-probe(benzaiten-is-missing(\"a\"))"));
         for cell in [
-            "#md2pdf-ref(\"a\")[b]",
+            "#benzaiten-ref(\"a\")[b]",
             "#link(label(\"a\"))[b]",
             "#footnote[a]",
             "a <b>",
             "@a",
             "#[#metadata(none)<a>]",
             "#figure([], caption: [a])",
-            "#md2pdf-math(block: true, \"x\", \"x\");",
-            "#md2pdf-math(block: false, refs: (\"a\", ), links: false, \"x\", \"x\");",
+            "#benzaiten-math(block: true, \"x\", \"x\");",
+            "#benzaiten-math(block: false, refs: (\"a\", ), links: false, \"x\", \"x\");",
             "#list([a #cite(<b>)])",
             "#context 1",
             "#heading[a]",

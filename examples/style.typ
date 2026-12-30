@@ -1,9 +1,9 @@
-// md2pdf default style.
+// Benzaiten default style.
 //
 // The file given with --style ENTIRELY REPLACES this one. Copy this file, edit
 // it, then pass it with --style.
 //
-// Landscape pages are automatic: md2pdf measures each block with the font,
+// Landscape pages are automatic: Benzaiten measures each block with the font,
 // margins and page size defined here.
 
 // --- Page: A4 portrait, 2 cm margins, page number in the footer ---

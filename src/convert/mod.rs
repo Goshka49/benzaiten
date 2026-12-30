@@ -663,12 +663,12 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             Directive::PageBreak => self.page_break(),
             Directive::List(list) => {
                 let name = list.name();
-                let probe = format!("missing-probe(md2pdf-is-empty(\"{name}\"))");
+                let probe = format!("missing-probe(benzaiten-is-empty(\"{name}\"))");
                 if self.measure(probe).missing {
                     self.warn(empty_list(list));
                 }
                 self.sep();
-                self.out.push_str(&format!("#md2pdf-list(\"{name}\")"));
+                self.out.push_str(&format!("#benzaiten-list(\"{name}\")"));
                 self.pending_sep = true;
             }
             Directive::Bibliography => self.source_list(),
@@ -838,7 +838,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             }
             Event::Start(Tag::Quote) => self.container("#quote(block: true)[", it),
             Event::Start(Tag::Alert(kind)) => {
-                self.container(&format!("#md2pdf-alert(\"{kind}\")["), it);
+                self.container(&format!("#benzaiten-alert(\"{kind}\")["), it);
             }
             Event::Start(Tag::Align(align)) => {
                 let outer = self.align.replace(align);
@@ -894,7 +894,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         // Without a summary, the title is in the language of the document.
         let summary = summary.map_or_else(|| "none".to_string(), |s| format!("[{s}]"));
         self.out
-            .push_str(&format!("#md2pdf-details({summary})[{body}]"));
+            .push_str(&format!("#benzaiten-details({summary})[{body}]"));
         self.pending_sep = true;
     }
 
@@ -956,7 +956,8 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         if let Some(label) = self.number_of.clone() {
             while let Some((before, after)) = split_number(rest) {
                 self.push_text(before);
-                self.out.push_str(&format!("#md2pdf-number(\"{label}\");"));
+                self.out
+                    .push_str(&format!("#benzaiten-number(\"{label}\");"));
                 rest = after;
             }
         }
@@ -977,7 +978,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         if let Some(length) = self.cut {
             for (i, part) in cut_words(text, length, letter_width).enumerate() {
                 if i > 0 {
-                    self.out.push_str("#md2pdf-gap;");
+                    self.out.push_str("#benzaiten-gap;");
                 }
                 self.push_escaped(part);
             }
@@ -993,7 +994,8 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             let split = self.in_heading || self.in_caption;
             let call = if split { "split" } else { "fit" };
             let word = escape_string(word);
-            self.out.push_str(&format!("#md2pdf-{call}(\"{word}\");"));
+            self.out
+                .push_str(&format!("#benzaiten-{call}(\"{word}\");"));
             rest = after;
         }
         self.push_escaped(rest);
@@ -1257,7 +1259,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         self.write_anchor(&anchors.unwrap_or_default());
         self.out.push_str(&match internal.filter(|_| blank) {
             Some(target) => format!(
-                "#md2pdf-ref(\"{}\")[{}]",
+                "#benzaiten-ref(\"{}\")[{}]",
                 target.label,
                 split_text(&target.text)
             ),
@@ -1271,7 +1273,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
             Some(missing) => *missing,
             None => {
                 let label = &target.label;
-                let probe = format!("missing-probe(md2pdf-is-missing(\"{label}\"))");
+                let probe = format!("missing-probe(benzaiten-is-missing(\"{label}\"))");
                 let missing = self.measure(probe).missing;
                 self.searched.insert(label.clone(), missing);
                 missing
@@ -1443,7 +1445,7 @@ fn split_text(text: &str) -> String {
     let (mut out, mut rest) = (String::new(), &*text);
     while let Some((before, word, after)) = split_long_word(rest) {
         let (before, word) = (escape_text(before), escape_string(word));
-        out.push_str(&format!("{before}#md2pdf-split(\"{word}\");"));
+        out.push_str(&format!("{before}#benzaiten-split(\"{word}\");"));
         rest = after;
     }
     out + &escape_text(rest)

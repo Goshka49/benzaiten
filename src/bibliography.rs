@@ -783,12 +783,12 @@ fn without_commands(text: &str) -> String {
 }
 
 /// Formula of a title, read as those of the document: only the Typst code that
-/// md2pdf writes is kept. Otherwise, it is a text.
+/// Benzaiten writes is kept. Otherwise, it is a text.
 fn formula(latex: &str, math: bool) -> StringChunk {
     let read = math.then(|| math::convert(latex).ok()).flatten();
     match read {
         Some(formula) if !latex.trim().is_empty() => StringChunk::math(format!(
-            "#{{import \"/@md2pdf/math.typ\": formulas; formulas((:)).first()(\"{}\", \"{}\")}}",
+            "#{{import \"/@benzaiten/math.typ\": formulas; formulas((:)).first()(\"{}\", \"{}\")}}",
             escape_string(&formula.code),
             escape_string(&latex.split_whitespace().collect::<Vec<_>>().join(" "))
         )),

@@ -8,12 +8,12 @@ default-members = ["."]
 version = "0.7.0"
 
 [package]
-name = "md2pdf"
+name = "benzaiten"
 version.workspace = true
 edition = "2021"
 description = "Markdown to PDF converter with an embedded Typst engine"
 license = "MIT"
-repository = "https://github.com/Goshka49/md2pdf"
+repository = "https://github.com/Goshka49/benzaiten"
 
 [features]
 default = ["cli"]
@@ -23,7 +23,7 @@ cli = ["dep:clap", "dep:clap_complete"]
 preview = ["dep:typst-render"]
 
 [[bin]]
-name = "md2pdf"
+name = "benzaiten"
 path = "src/main.rs"
 required-features = ["cli"]
 

@@ -39,7 +39,7 @@ impl Home {
         let md = format!("---\n{setting}\n---\n# Title\n\nText.\n");
         std::fs::write(self.path("docs/doc.md"), md).unwrap();
         let _ = std::fs::remove_file(self.path("docs/doc.pdf"));
-        let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+        let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
             .current_dir(self.0.path())
             .env("HOME", self.0.path())
             .env("APPDATA", self.0.path())

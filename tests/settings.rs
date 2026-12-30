@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, Args, Document};
 use clap::Parser;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, Args, Document};
 use typst::layout::{Frame, FrameItem};
 use typst::model::Document as _;
 use typst::visualize::Paint;
@@ -15,7 +15,7 @@ const BODY: &str = "# Plan\n\ntext\n\n## Part\n\n| Head |\n|---|\n| cell |\n";
 fn document(dir: &Path, header: &str, extra: &[&str]) -> anyhow::Result<Document> {
     let input = dir.join("doc.md");
     std::fs::write(&input, format!("---\n{header}\n---\n{BODY}")).unwrap();
-    let mut argv = vec!["md2pdf", input.to_str().unwrap()];
+    let mut argv = vec!["benzaiten", input.to_str().unwrap()];
     argv.extend(extra);
     prepare(&Args::parse_from(argv))
 }
@@ -371,9 +371,9 @@ fn usual_values_are_accepted_by_both_templates() {
 #[test]
 fn problems_are_located_in_shared_settings_and_choices() {
     let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("md2pdf.yaml");
+    let config = dir.path().join("benzaiten.yaml");
     std::fs::write(&config, "color: rouge\ntitel: A\n").unwrap();
-    let place = dir.path().canonicalize().unwrap().join("md2pdf.yaml");
+    let place = dir.path().canonicalize().unwrap().join("benzaiten.yaml");
     let err = error(dir.path(), "", &[]);
     assert!(
         err.starts_with(&format!("{}: color:", place.display())),
@@ -433,7 +433,7 @@ fn templates_with_code_decide_on_their_keys() {
     let found = warnings(dir.path(), header, template);
     assert!(found.is_empty(), "{found:?}");
 
-    // md2pdf uses these ones itself.
+    // Benzaiten uses these ones itself.
     write("#let template(meta, body) = { [#meta.lang $math.pi$]; show math.equation: it => it; body }");
     for (header, message) in [
         ("lang: french", "lang: \"french\" is not"),
@@ -474,7 +474,7 @@ fn keys_without_effect_are_reported() {
     let found = warnings(dir.path(), "reference: R-1\nfooter: $reference$", &[]);
     assert!(found.is_empty(), "{found:?}");
     // Shared settings can be meant for the template that a document asks for.
-    let config = dir.path().join("md2pdf.yaml");
+    let config = dir.path().join("benzaiten.yaml");
     std::fs::write(&config, "organization: Example Ltd\n").unwrap();
     assert_eq!(warnings(dir.path(), "", &[]).len(), 1);
     assert!(warnings(dir.path(), "template: default", &[]).is_empty());
@@ -587,11 +587,11 @@ fn with_alerts(dir: &Path, header: &str, extra: &[&str]) -> Document {
     let kinds = ["note", "tip", "important", "warning", "caution"];
     let alerts: String = kinds
         .iter()
-        .map(|kind| format!("#md2pdf-alert(\"{kind}\")[Body of {kind}]\n\n"))
+        .map(|kind| format!("#benzaiten-alert(\"{kind}\")[Body of {kind}]\n\n"))
         .collect();
     doc.source.push_str(&alerts);
     doc.source
-        .push_str("#md2pdf-details[Summary][Inside]\n\n#md2pdf-kbd[Ctrl]\n");
+        .push_str("#benzaiten-details[Summary][Inside]\n\n#benzaiten-kbd[Ctrl]\n");
     doc
 }
 
@@ -644,10 +644,10 @@ fn alerts_work_on_a_cover_and_continue_on_the_next_page() {
     let mut doc = document(dir.path(), "cover: cover.md\ntoc: false", REPORT).unwrap();
     doc.source = doc
         .source
-        .replace("MARK", "#md2pdf-alert(\"warning\")[On the cover]");
+        .replace("MARK", "#benzaiten-alert(\"warning\")[On the cover]");
     let long = "A line of text.\n\n".repeat(100);
     doc.source
-        .push_str(&format!("#md2pdf-alert(\"note\")[{long}]\n"));
+        .push_str(&format!("#benzaiten-alert(\"note\")[{long}]\n"));
     assert!(joined(&doc).contains("On the cover"));
     let pdf = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
     assert!(pdf.pages().len() >= 4, "{}", pdf.pages().len());

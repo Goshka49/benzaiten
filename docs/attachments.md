@@ -41,7 +41,7 @@ attachments:
 - A document attaches the files that it [can
   read](settings.md#files-that-a-document-can-read), as for its images: those of its
   folder, or of a folder given with `--allow`. A missing file is an error.
-- md2pdf shows the names of the attached files in a note, so that a document received
+- Benzaiten shows the names of the attached files in a note, so that a document received
   from someone else does not add one without you knowing.
 - The type of a file comes from its extension.
 - The PDF holds the name of a file, never its folder. Two files with the same name become
@@ -57,7 +57,7 @@ The files of an archive have to be readable for a long time, so PDF/A-1, PDF/A-2
 PDF/A-4 refuse attached files here. Use `a-3b`, or `a-4f` for PDF/A-4:
 
 ```bash
-md2pdf --pdf-standard a-3b report.md
+benzaiten --pdf-standard a-3b report.md
 ```
 
 See [PDF standards](pdf-standards.md).

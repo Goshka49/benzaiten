@@ -2,7 +2,7 @@ use super::*;
 use std::fs;
 
 fn conv(md: &str) -> ConvertResult {
-    let base = std::env::temp_dir().join("md2pdf-conv-tests");
+    let base = std::env::temp_dir().join("benzaiten-conv-tests");
     fs::create_dir_all(&base).unwrap();
     convert(
         md,
@@ -170,7 +170,7 @@ fn missing_image_gives_placeholder_and_warning() {
 
 #[test]
 fn existing_image_is_referenced() {
-    let base = std::env::temp_dir().join("md2pdf-conv-img-ok");
+    let base = std::env::temp_dir().join("benzaiten-conv-img-ok");
     fs::create_dir_all(&base).unwrap();
     fs::write(
         base.join("img.png"),
@@ -211,7 +211,7 @@ fn base64_goes_both_ways() {
 fn simple_table() {
     assert_eq!(
         conv("| A | B |\n|---|---|\n| 1 | 2 |").body,
-        "#block(breakable: false)[#md2pdf-table((([A], [1]), ([B], [2]),), table(\n  columns: 2,\n  table.header([A], [B]),\n  [1], [2],\n))]\n"
+        "#block(breakable: false)[#benzaiten-table((([A], [1]), ([B], [2]),), table(\n  columns: 2,\n  table.header([A], [B]),\n  [1], [2],\n))]\n"
     );
 }
 
@@ -222,7 +222,7 @@ fn table_cell_with_markup_chars() {
     let r = conv("| a\\|b \\*x\\* | ok |\n|---|---|\n| y | z |");
     assert_eq!(
         r.body,
-        "#block(breakable: false)[#md2pdf-table((([\\*x\\* \\ a| \\ b], [y]), ([ok], [z]),), table(\n  columns: 2,\n  table.header([a|b \\*x\\*], [ok]),\n  [y], [z],\n))]\n"
+        "#block(breakable: false)[#benzaiten-table((([\\*x\\* \\ a| \\ b], [y]), ([ok], [z]),), table(\n  columns: 2,\n  table.header([a|b \\*x\\*], [ok]),\n  [y], [z],\n))]\n"
     );
 }
 
@@ -230,7 +230,7 @@ fn table_cell_with_markup_chars() {
 fn table_empty_cell() {
     assert_eq!(
         conv("|  |  |\n|---|---|\n| y | z |").body,
-        "#block(breakable: false)[#md2pdf-table((([], [y]), ([], [z]),), table(\n  columns: 2,\n  table.header([], []),\n  [y], [z],\n))]\n"
+        "#block(breakable: false)[#benzaiten-table((([], [y]), ([], [z]),), table(\n  columns: 2,\n  table.header([], []),\n  [y], [z],\n))]\n"
     );
 }
 
@@ -239,7 +239,7 @@ fn table_cell_with_inline_markup() {
     let r = conv("| **gras** | [lien](u) |\n|---|---|\n| y | z |");
     assert_eq!(
         r.body,
-        "#block(breakable: false)[#md2pdf-table((([#strong[gras];], [y]), ([lien], [z]),), table(\n  columns: 2,\n  table.header([*gras*], [#link(\"u\")[lien]]),\n  [y], [z],\n))]\n"
+        "#block(breakable: false)[#benzaiten-table((([#strong[gras];], [y]), ([lien], [z]),), table(\n  columns: 2,\n  table.header([*gras*], [#link(\"u\")[lien]]),\n  [y], [z],\n))]\n"
     );
 }
 
@@ -286,7 +286,7 @@ fn wide_table_wraps_in_landscape() {
     let long = "c".repeat(100);
     let md = format!("| {long} |\n|---|\n| y |");
     let expected = format!(
-        "#page(flipped: true)[\n#block(breakable: false)[#md2pdf-table((([{long}], [y]),), table(\n  columns: 1,\n  table.header([{long}]),\n  [y],\n))]\n]\n"
+        "#page(flipped: true)[\n#block(breakable: false)[#benzaiten-table((([{long}], [y]),), table(\n  columns: 1,\n  table.header([{long}]),\n  [y],\n))]\n]\n"
     );
     assert_eq!(conv_wide(&md, &[true, true]).body, expected);
 }
@@ -296,7 +296,7 @@ fn adjacent_wide_blocks_share_one_landscape_section() {
     let long = "c".repeat(100);
     let md = format!("| {long} |\n|---|\n| y |\n\n```x\n{long}\n```");
     let expected = format!(
-        "#page(flipped: true)[\n#block(breakable: false)[#md2pdf-table((([{long}], [y]),), table(\n  columns: 1,\n  table.header([{long}]),\n  [y],\n))]\n\n```x\n{long}\n```\n]\n"
+        "#page(flipped: true)[\n#block(breakable: false)[#benzaiten-table((([{long}], [y]),), table(\n  columns: 1,\n  table.header([{long}]),\n  [y],\n))]\n\n```x\n{long}\n```\n]\n"
     );
     assert_eq!(conv_wide(&md, &[true, true]).body, expected);
 }
@@ -367,7 +367,7 @@ fn table_cell_with_backticks_renders_raw_inline() {
 
 #[test]
 fn absolute_image_path_is_referenced() {
-    let base = std::env::temp_dir().join("md2pdf-conv-abs-img");
+    let base = std::env::temp_dir().join("benzaiten-conv-abs-img");
     fs::create_dir_all(&base).unwrap();
     let abs = base.join("abs.png");
     fs::write(&abs, include_bytes!("../../tests/fixtures/1x1.png")).unwrap();

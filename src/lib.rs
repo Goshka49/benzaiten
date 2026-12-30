@@ -1,4 +1,4 @@
-//! md2pdf: Markdown to PDF conversion through Typst.
+//! Benzaiten: Markdown to PDF conversion through Typst.
 //!
 //! A conversion goes from [`Input`] and [`Options`] to a [`Document`], then to a PDF
 //! with [`compile::Compiler`]. The command line is one interface on top of that, in

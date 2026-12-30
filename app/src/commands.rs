@@ -4,11 +4,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use md2pdf::default_output;
-use md2pdf::template::{self, Asset, Origin};
-use md2pdf_app::editor::{self, Added, Created, Editor, Json, Saved};
-use md2pdf_app::protocol::Request;
-use md2pdf_app::worker::Worker;
+use benzaiten::default_output;
+use benzaiten::template::{self, Asset, Origin};
+use benzaiten_app::editor::{self, Added, Created, Editor, Json, Saved};
+use benzaiten_app::protocol::Request;
+use benzaiten_app::worker::Worker;
 use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
@@ -40,7 +40,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn failure(err: impl std::fmt::Display) -> String {
-    md2pdf::printable(&format!("{err:#}"))
+    benzaiten::printable(&format!("{err:#}"))
 }
 
 #[derive(Serialize)]
@@ -249,7 +249,7 @@ pub fn add_template_file(
         _ => (
             Asset::Image,
             "PNG, JPEG, SVG, PDF",
-            md2pdf::pages::BACKGROUNDS,
+            benzaiten::pages::BACKGROUNDS,
         ),
     };
     let file = dialog(&window)
@@ -298,8 +298,8 @@ pub fn quit(app: AppHandle) {
 #[cfg(target_os = "macos")]
 mod terminal {
     use super::{failure, Answer};
-    use md2pdf_app::command_link as link;
-    pub use md2pdf_app::command_link::State;
+    use benzaiten_app::command_link as link;
+    pub use benzaiten_app::command_link::State;
     use std::path::{Path, PathBuf};
 
     fn command() -> Option<PathBuf> {
@@ -313,7 +313,7 @@ mod terminal {
     }
 
     pub fn install(prompt: &str, replace: bool) -> Answer<bool> {
-        let command = command().ok_or("this copy of md2pdf does not hold the command")?;
+        let command = command().ok_or("this copy of Benzaiten does not hold the command")?;
         let ask = |command: &Path, place: &Path| link::with_password(prompt, command, place);
         link::install(Path::new(link::LINK), &command, replace, ask).map_err(failure)
     }
@@ -330,7 +330,7 @@ mod terminal {
     }
 
     pub fn install(_: &str, _: bool) -> Answer<bool> {
-        Err("the installer of md2pdf adds the command on this system".to_string())
+        Err("the installer of Benzaiten adds the command on this system".to_string())
     }
 }
 

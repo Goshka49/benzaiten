@@ -1,6 +1,6 @@
 //! Images of the pages, for the addresses in `page:` that the interface shows.
 
-use md2pdf_app::worker::Worker;
+use benzaiten_app::worker::Worker;
 use percent_encoding::percent_decode_str;
 use tauri::http::{header, Response, StatusCode};
 

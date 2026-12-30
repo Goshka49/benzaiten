@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
+use benzaiten::compile::compile_doc;
+use benzaiten::{prepare, run, Args};
 use clap::Parser;
-use md2pdf::compile::compile_doc;
-use md2pdf::{prepare, run, Args};
 
 /// 1 mm in points.
 const MM: f64 = 2.834645669291339;
@@ -13,7 +13,7 @@ fn test_args(input: &Path, output: &Path, style: Option<&Path>) -> Args {
     Args {
         output: Some(output.to_path_buf()),
         style: style.map(|p| p.to_path_buf()),
-        ..Args::parse_from([std::ffi::OsStr::new("md2pdf"), input.as_os_str()])
+        ..Args::parse_from([std::ffi::OsStr::new("benzaiten"), input.as_os_str()])
     }
 }
 
@@ -21,7 +21,7 @@ fn test_args(input: &Path, output: &Path, style: Option<&Path>) -> Args {
 fn render(dir: &Path, md: &str, extra: &[&str]) -> Vec<(f64, f64)> {
     let input = dir.join("doc.md");
     std::fs::write(&input, md).unwrap();
-    let mut argv = vec!["md2pdf", input.to_str().unwrap()];
+    let mut argv = vec!["benzaiten", input.to_str().unwrap()];
     argv.extend(extra);
     let args = Args::parse_from(argv);
     let warnings = prepare(&args).unwrap().warnings;
@@ -465,7 +465,7 @@ fn shared_settings_are_read_from_a_parent_folder() {
     )
     .unwrap();
     std::fs::write(
-        dir.path().join("md2pdf.yaml"),
+        dir.path().join("benzaiten.yaml"),
         "template: report\nlogo: logo.png\ntoc: false\n",
     )
     .unwrap();
@@ -483,7 +483,7 @@ fn new_template_is_usable_as_is() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("brand");
     run(Args::parse_from([
-        "md2pdf",
+        "benzaiten",
         "--new-template",
         folder.to_str().unwrap(),
     ]))
@@ -494,7 +494,7 @@ fn new_template_is_usable_as_is() {
     // Cover, contents, body, last page.
     assert_eq!(render(dir.path(), md, &[]).len(), 4);
     // An existing folder is never overwritten.
-    let again = Args::parse_from(["md2pdf", "--new-template", folder.to_str().unwrap()]);
+    let again = Args::parse_from(["benzaiten", "--new-template", folder.to_str().unwrap()]);
     assert!(run(again).is_err());
 }
 
@@ -571,7 +571,7 @@ fn text_of(dir: &Path, md: &str, extra: &[&str]) -> String {
     }
     let input = dir.join("doc.md");
     std::fs::write(&input, md).unwrap();
-    let mut argv = vec!["md2pdf", input.to_str().unwrap()];
+    let mut argv = vec!["benzaiten", input.to_str().unwrap()];
     argv.extend(extra);
     let doc = prepare(&Args::parse_from(argv)).unwrap();
     let compiled = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
@@ -686,7 +686,7 @@ fn typst_files_draw_the_margins_and_backgrounds() {
     }
     let input = dir.path().join("doc.md");
     std::fs::write(&input, format!("---\n{settings}---\n# T\n")).unwrap();
-    let args = Args::parse_from(["md2pdf", input.to_str().unwrap(), "-t", "report"]);
+    let args = Args::parse_from(["benzaiten", input.to_str().unwrap(), "-t", "report"]);
     let warnings = prepare(&args).unwrap().warnings;
     assert!(
         warnings
@@ -716,7 +716,7 @@ fn looks_of(dir: &Path, header: &str, body: &str, word: &str) -> Vec<(f64, Strin
     let input = dir.join("doc.md");
     std::fs::write(&input, format!("---\n{header}\n---\n{body}")).unwrap();
     let args = Args::parse_from([
-        "md2pdf",
+        "benzaiten",
         input.to_str().unwrap(),
         "-t",
         "report",
@@ -796,7 +796,7 @@ fn choices_are_made_in_yaml_only() {
         let md = format!("---\n{header}lang: en\n---\n# Plan\n\nText.\n");
         let out = text_of(dir.path(), &md, &["-t", brand]);
         let input = dir.path().join("doc.md");
-        let argv = ["md2pdf", input.to_str().unwrap(), "-t", brand];
+        let argv = ["benzaiten", input.to_str().unwrap(), "-t", brand];
         (prepare(&Args::parse_from(argv)).unwrap().warnings, out)
     };
     let (warnings, out) = text("");
@@ -817,9 +817,9 @@ fn nothing_is_required_from_a_document() {
     let path = dir.path().join("a.md");
     std::fs::write(&path, "Only a text.\n").unwrap();
     let starter = dir.path().join("starter");
-    md2pdf::template::Template::create(&starter).unwrap();
+    benzaiten::template::Template::create(&starter).unwrap();
     for template in ["default", "report", starter.to_str().unwrap()] {
-        let argv = ["md2pdf", path.to_str().unwrap(), "-t", template];
+        let argv = ["benzaiten", path.to_str().unwrap(), "-t", template];
         let doc = prepare(&Args::parse_from(argv)).unwrap();
         assert!(doc.warnings.is_empty(), "{template}: {:?}", doc.warnings);
         compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
@@ -880,7 +880,7 @@ fn link_lines(template: &str, link: &str) -> Vec<(f64, f64)> {
     let md = format!("---\ncover: false\nfooter: false\nheader: false\n---\n\n{link}\n");
     std::fs::write(&input, md).unwrap();
     let args = Args::parse_from([
-        "md2pdf",
+        "benzaiten",
         input.to_str().unwrap(),
         "-t",
         template,
@@ -924,7 +924,7 @@ fn positions_of(dir: &Path, md: &str, extra: &[&str]) -> Vec<Vec<(String, f64, f
     }
     let input = dir.join("doc.md");
     std::fs::write(&input, md).unwrap();
-    let mut argv = vec!["md2pdf", input.to_str().unwrap()];
+    let mut argv = vec!["benzaiten", input.to_str().unwrap()];
     argv.extend(extra);
     let doc = prepare(&Args::parse_from(argv)).unwrap();
     let compiled = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
@@ -1073,7 +1073,10 @@ fn blocks_measured_alone_give_the_same_pdf() {
             source.matches(", sizes: (").count(),
         )
     };
-    for (template, style) in [("default", md2pdf::DEFAULT_STYLE), ("report", "#let a = 1")] {
+    for (template, style) in [
+        ("default", benzaiten::DEFAULT_STYLE),
+        ("report", "#let a = 1"),
+    ] {
         let (plain, known) = pdf("", template);
         // All but those of the quote and of the list. The other one is the
         // definition.

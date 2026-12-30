@@ -38,7 +38,7 @@ impl Folder {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_md2pdf"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_benzaiten"));
         command
             .current_dir(self.0.path())
             .env("HOME", self.path("home"))
@@ -165,13 +165,13 @@ fn all_that_the_pdf_shows_is_watched() {
     folder.write("style.typ", "#set text(size: 12pt)\n");
     watch.wait(written);
     // Settings that appear, in the folder then in the storage folder.
-    folder.write("md2pdf.yaml", "remote-images: true\n");
+    folder.write("benzaiten.yaml", "remote-images: true\n");
     let warnings = watch.wait(written);
     assert!(warnings[0].contains("remote-images"), "{warnings:?}");
     let storage = if cfg!(windows) {
-        "home/md2pdf/md2pdf.yaml"
+        "home/benzaiten/benzaiten.yaml"
     } else {
-        "home/.config/md2pdf/md2pdf.yaml"
+        "home/.config/benzaiten/benzaiten.yaml"
     };
     folder.write(storage, "allow: ./no-folder\n");
     let warnings = watch.wait(written);

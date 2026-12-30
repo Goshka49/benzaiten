@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks the installers of the desktop application on this machine: they install,
-# hold the licences, the program starts and gives its version, and the md2pdf command
+# hold the licences, the program starts and gives its version, and the benzaiten command
 # that comes with it makes a PDF.
 #
-#   scripts/smoke-test-app.sh dist/md2pdf-app-<version>-<platform>.<dmg|exe|deb|rpm> [...]
+#   scripts/smoke-test-app.sh dist/benzaiten-app-<version>-<platform>.<dmg|exe|deb|rpm> [...]
 #
 # Meant for the workflows in .github/workflows/: on Linux and Windows, it installs
 # the application for good (on Windows, it is then uninstalled). Runs on Linux, macOS (bash 3.2) and Windows (Git Bash).
@@ -49,10 +49,10 @@ check_licenses() {
 
 check_deb() {
   sudo apt-get install -yq "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-  check_licenses /usr/lib/md2pdf/licenses
-  check_version /usr/bin/md2pdf-app
-  [ "$(command -v md2pdf)" = /usr/bin/md2pdf ] || die "md2pdf is not in PATH"
-  check_command md2pdf
+  check_licenses /usr/lib/Benzaiten/licenses
+  check_version /usr/bin/benzaiten-app
+  [ "$(command -v benzaiten)" = /usr/bin/benzaiten ] || die "benzaiten is not in PATH"
+  check_command benzaiten
 }
 
 # Not installed: this system is not one of those that use it.
@@ -63,7 +63,7 @@ check_rpm() {
   fi
   local files program
   files=$(rpm -qlp "$1")
-  for program in md2pdf md2pdf-app; do
+  for program in benzaiten benzaiten-app; do
     grep -qx "/usr/bin/$program" <<<"$files" || die "no $program in $1"
   done
   echo "ok: $1"
@@ -74,12 +74,12 @@ check_dmg() {
   mount=$(mktemp -d)
   trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
   hdiutil attach "$1" -nobrowse -readonly -mountpoint "$mount" >/dev/null
-  app=$mount/md2pdf.app
+  app=$mount/Benzaiten.app
   codesign --verify --deep --strict "$app"
   echo "ok: signature"
   check_licenses "$app/Contents/Resources/licenses"
-  check_version "$app/Contents/MacOS/md2pdf-app"
-  check_command "$app/Contents/MacOS/md2pdf"
+  check_version "$app/Contents/MacOS/benzaiten-app"
+  check_command "$app/Contents/MacOS/benzaiten"
 }
 
 # The PATH of the user, as it is written: a new terminal reads it.
@@ -94,11 +94,11 @@ check_exe() {
   before=$(user_path)
   # Without this, Git Bash takes /S for a path.
   MSYS_NO_PATHCONV=1 "$1" /S
-  folder=$(cygpath -u "$LOCALAPPDATA")/md2pdf
+  folder=$(cygpath -u "$LOCALAPPDATA")/Benzaiten
   check_licenses "$folder/licenses"
-  check_version "$folder/md2pdf-app.exe"
-  check_command "$folder/bin/md2pdf.exe"
-  if grep -aqi 'vcruntime140' "$folder/bin/md2pdf.exe"; then
+  check_version "$folder/benzaiten-app.exe"
+  check_command "$folder/bin/benzaiten.exe"
+  if grep -aqi 'vcruntime140' "$folder/bin/benzaiten.exe"; then
     die "the command needs the runtime of Visual C++"
   fi
 

@@ -13,8 +13,8 @@ use crate::template::{self, Origin};
 use crate::Args;
 
 /// Variable set by the shell when it asks for candidates.
-const VARIABLE: &str = "MD2PDF_COMPLETE";
-const PROGRAM: &str = "md2pdf";
+const VARIABLE: &str = "BENZAITEN_COMPLETE";
+const PROGRAM: &str = "benzaiten";
 
 /// Answers the request of a shell, then exits. Does nothing in normal use.
 pub fn answer() {

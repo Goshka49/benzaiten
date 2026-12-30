@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 /// Command line arguments.
 #[derive(Debug, Parser)]
-#[command(name = "md2pdf", about = "Convert Markdown files to PDF", version)]
+#[command(name = "benzaiten", about = "Convert Markdown files to PDF", version)]
 pub struct Args {
     /// Markdown files, or `-` for the standard input.
     #[arg(value_name = "INPUT", required_unless_present_any = ["new_template", "completions"])]
@@ -499,7 +499,7 @@ mod tests {
         let args = Args {
             output: Some(out.clone()),
             dry_run: true,
-            ..Args::parse_from([std::ffi::OsStr::new("md2pdf"), input.as_os_str()])
+            ..Args::parse_from([std::ffi::OsStr::new("benzaiten"), input.as_os_str()])
         };
         run(args).unwrap();
         assert!(!out.exists(), "dry run wrote a PDF");

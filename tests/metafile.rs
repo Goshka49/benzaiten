@@ -3,8 +3,8 @@
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
+use benzaiten::{prepare, run, Args};
 use clap::Parser;
-use md2pdf::{prepare, run, Args};
 
 const EMF: &[u8] = include_bytes!("fixtures/metafile/logo.emf");
 const WMF: &[u8] = include_bytes!("fixtures/metafile/logo.wmf");
@@ -73,7 +73,7 @@ fn import(dir: &Path, images: &[(&str, &[u8])]) -> PathBuf {
     let model = word(dir, images);
     let folder = dir.join("brand");
     run(Args::parse_from([
-        "md2pdf".as_ref(),
+        "benzaiten".as_ref(),
         "--new-template".as_ref(),
         folder.as_os_str(),
         "--from".as_ref(),
@@ -103,8 +103,8 @@ fn logos_are_converted_and_displayed() {
 
     let input = dir.path().join("doc.md");
     std::fs::write(&input, "---\ntemplate: ./brand\n---\n\n# Plan\n\nText.\n").unwrap();
-    let doc = prepare(&Args::parse_from(["md2pdf".as_ref(), input.as_os_str()])).unwrap();
-    let pages = md2pdf::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+    let doc = prepare(&Args::parse_from(["benzaiten".as_ref(), input.as_os_str()])).unwrap();
+    let pages = benzaiten::compile::compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
     let mut images = 0;
     count_images(&pages.pages()[0].frame, &mut images);
     assert_eq!(images, 4);
@@ -112,7 +112,7 @@ fn logos_are_converted_and_displayed() {
     // A kind of PDF for archives accepts them.
     let output = dir.path().join("doc.pdf");
     run(Args::parse_from([
-        "md2pdf".as_ref(),
+        "benzaiten".as_ref(),
         input.as_os_str(),
         "-o".as_ref(),
         output.as_os_str(),

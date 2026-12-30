@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+**md2pdf is now Benzaiten**, with a new logo. The PDFs stay the same, but the old name is no
+longer read anywhere. If you come from md2pdf:
+
+1. Rename the [storage folder](docs/settings.md#storage-folder), which holds your templates
+   and settings: `~/.config/md2pdf` on Linux, `~/Library/Application Support/md2pdf` on
+   macOS (and `~/.config/md2pdf` if you use it), `%APPDATA%\md2pdf` on Windows. The new name
+   is `benzaiten`.
+2. Rename each `md2pdf.yaml` to `benzaiten.yaml`, in that folder and next to your documents.
+3. Uninstall md2pdf: Benzaiten is another application for the system. On macOS, also remove
+   the old command with `sudo rm /usr/local/bin/md2pdf`, then install the new one from the
+   application.
+4. In your scripts and in the settings of your shell, replace `md2pdf` with `benzaiten`.
+
 ### Added
 
 - The application creates and changes templates, in its "Templates" screen: forms for the

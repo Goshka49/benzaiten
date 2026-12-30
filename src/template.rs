@@ -42,7 +42,7 @@ const STARTER: &[(&str, &str)] = &[
 /// Typst code of the formulas, in the virtual file tree. No template can take
 /// its place.
 const MATH: (&str, &[u8]) = (
-    "@md2pdf/math.typ",
+    "@benzaiten/math.typ",
     include_bytes!("../templates/math/math.typ"),
 );
 
@@ -491,7 +491,7 @@ mod tests {
         let t = Template::find("./house", dir.path(), None).unwrap();
         assert_eq!(&*t.read(&t.entry()).unwrap().unwrap(), b"x");
         assert!(t.read("/@templates/report/template.typ").unwrap().is_ok());
-        assert!(t.read("/@md2pdf/math.typ").unwrap().is_ok());
+        assert!(t.read("/@benzaiten/math.typ").unwrap().is_ok());
         assert!(t.read("/image.png").is_none());
     }
 }

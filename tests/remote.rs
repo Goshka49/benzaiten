@@ -8,11 +8,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use md2pdf::access::Access;
-use md2pdf::compile::compile_doc;
-use md2pdf::convert::{convert, ConvertOptions, ConvertResult};
-use md2pdf::remote::{Options, Reply, Web, MAX_SIZE};
-use md2pdf::template::Template;
+use benzaiten::access::Access;
+use benzaiten::compile::compile_doc;
+use benzaiten::convert::{convert, ConvertOptions, ConvertResult};
+use benzaiten::remote::{Options, Reply, Web, MAX_SIZE};
+use benzaiten::template::Template;
 use url::Url;
 
 const PNG: &[u8] = include_bytes!("fixtures/1x1.png");
@@ -275,7 +275,7 @@ fn run(files: &[(&str, &str)], args: &[&str]) -> (bool, String) {
         std::fs::write(path, text).unwrap();
     }
     let home = dir.path().join("home");
-    let out = Command::new(env!("CARGO_BIN_EXE_md2pdf"))
+    let out = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
         .current_dir(dir.path())
         .env("HOME", &home)
         .env("APPDATA", &home)
@@ -296,9 +296,9 @@ fn run(files: &[(&str, &str)], args: &[&str]) -> (bool, String) {
 /// Storage folder of the program in `home`.
 fn storage() -> &'static Path {
     Path::new(if cfg!(windows) {
-        "home/md2pdf/md2pdf.yaml"
+        "home/benzaiten/benzaiten.yaml"
     } else {
-        "home/.config/md2pdf/md2pdf.yaml"
+        "home/.config/benzaiten/benzaiten.yaml"
     })
 }
 
@@ -311,7 +311,7 @@ fn nothing_is_downloaded_by_default() {
     for files in [
         vec![("a.md", image)],
         vec![("a.md", &*header)],
-        vec![("a.md", image), ("md2pdf.yaml", config)],
+        vec![("a.md", image), ("benzaiten.yaml", config)],
     ] {
         let (done, messages) = run(&files, &[]);
         assert!(done && messages.contains(off), "{messages}");

@@ -86,11 +86,11 @@ A formula with nothing but definitions is not shown, leaves no gap and takes no 
 | `\def\x#1#2{...}` | Without a text between the arguments. |
 | `\DeclareMathOperator{\x}{...}` | Name in upright letters, such as `rank`. With `*`, the limits are under it. |
 
-A command that exists can be defined again, except those that md2pdf reads in a special
+A command that exists can be defined again, except those that Benzaiten reads in a special
 way, such as `\begin` or `\left`. In a command with arguments, a `#` that is not one of
 them is written `##`: `\textcolor{##1f5fa8}{#1}`.
 
-For all your documents, put them in the [`math` setting](#settings), in `md2pdf.yaml` or
+For all your documents, put them in the [`math` setting](#settings), in `benzaiten.yaml` or
 in `template.yaml`. The number of arguments is the highest one in the text:
 
 ```yaml

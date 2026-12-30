@@ -59,7 +59,7 @@ impl Draft {
             ),
         };
         let root = tempfile::Builder::new()
-            .prefix("md2pdf-")
+            .prefix("benzaiten-")
             .tempdir()
             .context("cannot create the working copy")?;
         // Without links, as the engine writes it in its messages.

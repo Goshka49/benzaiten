@@ -59,7 +59,7 @@ export function mount(root, context) {
     h(
       "div",
       { class: "frame" },
-      icon("document"),
+      h("img", { class: "logo", src: "logo.png", alt: "" }),
       h("h1", { text: t("dropHere") }),
       h("p", { class: "or", text: t("or") }),
       openButton,
@@ -71,7 +71,7 @@ export function mount(root, context) {
       { class: "foot" },
       commandButton,
       commandResult,
-      h("p", { class: "version", text: context.version ? `md2pdf ${context.version}` : "" }),
+      h("p", { class: "version", text: context.version ? `Benzaiten ${context.version}` : "" }),
     ),
   );
 
@@ -169,7 +169,7 @@ export function mount(root, context) {
     name.title = path;
     setText(folder, shortFolder(parent(path)));
     folder.title = parent(path);
-    document.title = `${fileName(path)} - md2pdf`;
+    document.title = `${fileName(path)} - Benzaiten`;
     showParts();
     if (first) preview.focus();
     preview.refresh();
@@ -185,7 +185,7 @@ export function mount(root, context) {
     preview.reset();
     showResult();
     tell("");
-    document.title = "md2pdf";
+    document.title = "Benzaiten";
     showParts();
     openButton.focus();
     loadCommand();

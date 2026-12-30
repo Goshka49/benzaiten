@@ -79,8 +79,8 @@ pub fn head(meta: &Metadata) -> String {
     let own = own.to_typst(&mut |text| escape_text(text));
     format!(
         "#import \"/@templates/report/elements.typ\": references\n\
-         #let (reference: md2pdf-ref, number: md2pdf-number, list: md2pdf-list, \
-         is-missing: md2pdf-is-missing, is-empty: md2pdf-is-empty) = references({own})\n{out}"
+         #let (reference: benzaiten-ref, number: benzaiten-number, list: benzaiten-list, \
+         is-missing: benzaiten-is-missing, is-empty: benzaiten-is-empty) = references({own})\n{out}"
     )
 }
 

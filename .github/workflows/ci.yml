@@ -111,7 +111,7 @@ jobs:
 
       - name: Format
         if: runner.os == 'Linux'
-        run: cargo fmt --package md2pdf-app --check
+        run: cargo fmt --package benzaiten-app --check
 
       - name: Library without the command line
         if: runner.os == 'Linux'
@@ -119,11 +119,11 @@ jobs:
 
       - name: Clippy
         if: runner.os == 'Linux'
-        run: cargo clippy --package md2pdf-app --all-targets --locked -- -D warnings
+        run: cargo clippy --package benzaiten-app --all-targets --locked -- -D warnings
 
       - name: Tests
         run: |
-          cargo test --package md2pdf-app --locked --no-fail-fast
+          cargo test --package benzaiten-app --locked --no-fail-fast
           cargo test --lib --features preview --locked preview
 
       - name: Save the cache

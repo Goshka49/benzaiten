@@ -546,7 +546,7 @@ impl Http {
             .http_status_as_error(false)
             .max_redirects(0)
             .max_redirects_will_error(false)
-            .user_agent("md2pdf")
+            .user_agent("benzaiten")
             .timeout_connect(Some(Duration::from_secs(10)))
             .tls_config(tls)
             .proxy(proxy.clone())

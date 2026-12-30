@@ -38,8 +38,8 @@ pub fn head(meta: &Metadata) -> String {
     };
     let look = Metadata(look).to_typst(&mut |text| escape_text(text));
     format!(
-        "#import \"/@md2pdf/math.typ\": formulas\n\
-         #let (md2pdf-math, md2pdf-math-rules) = formulas({look})\n\
-         #show: md2pdf-math-rules\n"
+        "#import \"/@benzaiten/math.typ\": formulas\n\
+         #let (benzaiten-math, benzaiten-math-rules) = formulas({look})\n\
+         #show: benzaiten-math-rules\n"
     )
 }
