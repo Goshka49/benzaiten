@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use md2pdf::default_output;
-use md2pdf::template::{self, Origin};
+use md2pdf::template::{self, Asset, Origin};
+use md2pdf_app::editor::{self, Added, Created, Editor, Json, Saved};
 use md2pdf_app::protocol::Request;
 use md2pdf_app::worker::Worker;
 use serde::Serialize;
-use tauri::{State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 type Answer<T> = Result<T, String>;
@@ -187,6 +188,110 @@ pub fn open_file(path: PathBuf, session: State<Session>) -> Answer<()> {
 pub fn show_file(path: PathBuf, session: State<Session>) -> Answer<()> {
     exported(&session, &path)?;
     tauri_plugin_opener::reveal_item_in_dir(&path).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn template_schema() -> editor::Keys {
+    editor::schema()
+}
+
+#[tauri::command(async)]
+pub fn template_fonts(editor: State<Editor>) -> Vec<String> {
+    editor.fonts()
+}
+
+#[tauri::command(async)]
+pub fn open_template(template: String, editor: State<Editor>) -> Answer<editor::State> {
+    editor.open(&template).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn create_template(
+    name: String,
+    from: Option<editor::From>,
+    editor: State<Editor>,
+) -> Answer<Created> {
+    editor.create(&name, from).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn template_state(editor: State<Editor>) -> Option<editor::State> {
+    editor.state()
+}
+
+#[tauri::command(async)]
+pub fn change_template(
+    path: Vec<String>,
+    value: Json,
+    editor: State<Editor>,
+) -> Answer<editor::State> {
+    editor.set(&path, &value).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn write_template_text(
+    name: String,
+    text: String,
+    editor: State<Editor>,
+) -> Answer<editor::State> {
+    editor.set_text(&name, &text).map_err(failure)
+}
+
+/// Copies a file that the user chooses in the working copy of the template.
+#[tauri::command(async)]
+pub fn add_template_file(
+    kind: String,
+    window: WebviewWindow,
+    editor: State<Editor>,
+) -> Answer<Option<Added>> {
+    let (asset, name, extensions) = match kind.as_str() {
+        "font" => (Asset::Font, "TTF, OTF", template::FONT_FILES),
+        _ => (
+            Asset::Image,
+            "PNG, JPEG, SVG, PDF",
+            md2pdf::pages::BACKGROUNDS,
+        ),
+    };
+    let file = dialog(&window)
+        .add_filter(name, extensions)
+        .blocking_pick_file();
+    let add = |file: PathBuf| editor.add(&file, asset).map_err(failure);
+    chosen(file)?.map(add).transpose()
+}
+
+#[tauri::command(async)]
+pub fn save_template(force: bool, editor: State<Editor>) -> Answer<Saved> {
+    editor.save(force).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn close_template(editor: State<Editor>) {
+    editor.close();
+}
+
+#[tauri::command(async)]
+pub fn show_template(editor: State<Editor>) -> Answer<()> {
+    let state = editor.state().ok_or("no template is open")?;
+    tauri_plugin_opener::reveal_item_in_dir(&state.path).map_err(failure)
+}
+
+#[tauri::command(async)]
+pub fn pick_model(window: WebviewWindow) -> Answer<Option<PathBuf>> {
+    let file = dialog(&window)
+        .add_filter("Word, LibreOffice", &["docx", "dotx", "odt", "ott"])
+        .blocking_pick_file();
+    chosen(file)
+}
+
+#[tauri::command(async)]
+pub fn sample_document(lang: String, editor: State<Editor>) -> Answer<PathBuf> {
+    editor.sample(&lang).map_err(failure)
+}
+
+/// Ends the application, whatever is not saved.
+#[tauri::command(async)]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 /// The command for the terminal, on macOS. Elsewhere, the installer adds it.
