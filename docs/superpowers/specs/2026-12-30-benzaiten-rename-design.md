@@ -57,11 +57,12 @@ then choose "Install the benzaiten command" in the new one.
 
 ## Logo
 
-The logo is a drawing of the goddess, in gold, lotus red, cream and black, traced to SVG
-from the board of the author. The files of the icon hold two drawings: the whole logo with the name from
-128 px, and the portrait alone below, where the rest cannot be read. The icon of macOS keeps
-its margin. The horizontal banner opens the README, and the logo is on the first screen
-of the application.
+The logo is a drawing of the goddess, in gold, lotus red, cream and black. The icon is the
+version of the author without the name, on cream, traced to SVG from its PNG of 512 px:
+the SVG files that came with it lose most of the drawing. The files of the icon hold two
+drawings: the whole scene from 128 px, and the portrait alone below, where the rest cannot
+be read. The icon of macOS keeps its margin. The banner with the name opens the README, and
+the logo is on the first screen of the application.
 
 ## Repository
 
