@@ -45,5 +45,5 @@ export const onPreview = (callback) => event.listen("preview", ({ payload }) => 
 /** Calls back when files are dragged over the window, or dropped. */
 export const onDrop = (callback) => event.listen("drop", ({ payload }) => callback(payload));
 
-/** Calls back when the user closes the window and something is not saved. */
+/** Calls back when the user closes the window while a template is open. */
 export const onClosing = (callback) => event.listen("closing", () => callback());
