@@ -281,6 +281,24 @@ fn small_files_do_not_take_a_long_time() {
         "<x/>".repeat(1_500_000)
     );
     assert!(import(&numbered(dir.path(), &items, "", &shared)));
+
+    // Elements that look at all those before them.
+    let tabs = "<w:ptab w:alignment=\"right\"/>".repeat(400_000);
+    assert!(import(&word(
+        dir.path(),
+        &format!("<w:p><w:r>{tabs}</w:r></w:p>")
+    )));
+    let days: String = (0..200_000)
+        .map(|i| format!("<w:r><w:rPr><w:color w:val=\"{i:06x}\"/></w:rPr><w:dayShort/></w:r>"))
+        .collect();
+    assert!(import(&word(dir.path(), &format!("<w:p>{days}</w:p>"))));
+    let links: String = (0..200_000)
+        .map(|i| format!("<Relationship Id=\"h{i}\" Type=\"x/x\" Target=\"h{i:06}.xml\"/>"))
+        .collect();
+    let ids = "<dgm:relIds r:dm=\"h1\"/>".repeat(200_000);
+    let diagrams = graphic(&format!("<a:wgp>{ids}</a:wgp>"));
+    let model = word_with(dir.path(), &diagrams, "", &links, &[]);
+    assert!(import(&model));
 }
 
 #[test]
@@ -372,17 +390,20 @@ fn accepted_nesting_does_not_overflow() {
          <wps:txbxContent>";
     let end = "</wps:txbxContent></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>\
          </w:r></w:p>";
-    for (open, close, count) in [
-        (text_box, end, 30),
-        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 80),
-        ("<w:ins>", "</w:ins>", 240),
+    for (open, close, count, kept) in [
+        (text_box, end, 10, true),
+        (text_box, end, 30, false),
+        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 10, true),
+        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 80, false),
+        ("<w:ins>", "</w:ins>", 240, true),
     ] {
         let inner = "<w:p><w:r><w:t>Deep</w:t></w:r></w:p>";
         let last = nested(count, open, inner, close);
         let model = word(dir.path(), &format!("{BODY}{PAGE_BREAK}{last}"));
-        let folder = try_import(dir.path(), &model).unwrap();
-        assert!(read(&folder, "last-page.typ").contains("Deep"));
-        std::fs::remove_dir_all(folder).unwrap();
+        try_import(dir.path(), &model).unwrap();
+        // What Typst cannot nest is left out: the template always works.
+        assert_eq!(render(dir.path()).contains("Deep"), kept, "{open}");
+        std::fs::remove_dir_all(dir.path().join("brand")).unwrap();
     }
     let last = nested(
         120,
@@ -396,8 +417,9 @@ fn accepted_nesting_does_not_overflow() {
         &format!("<text:h text:outline-level=\"1\">A</text:h><text:soft-page-break/>{last}"),
         &[],
     );
-    let folder = try_import(dir.path(), &model).unwrap();
-    assert!(read(&folder, "last-page.typ").contains("Deep"));
+    let notes = notes_of(dir.path(), &model);
+    assert_eq!(notes.matches("inside each other").count(), 1, "{notes}");
+    assert!(!render(dir.path()).contains("Deep"));
 }
 
 #[test]
@@ -861,6 +883,31 @@ fn large_charts_and_diagrams_take_a_short_time() {
 }
 
 #[test]
+fn a_diagram_that_holds_itself_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = "<Relationship Id=\"x\" Type=\"x/x\" Target=\"x.xml\"/>\
+         <Relationship Id=\"d\" Type=\"x/x\" Target=\"d.xml\"/>";
+    let ids = "<dgm:relIds r:dm=\"x\"/>";
+    let data = format!(
+        "<dgm:dataModel {W}><dgm:ptLst><dgm:pt modelId=\"0\" type=\"doc\"/><dgm:pt modelId=\"1\">\
+         <dgm:t><a:t>Point</a:t></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn srcId=\"0\" destId=\"1\"/>\
+         </dgm:cxnLst><dsp:dataModelExt relId=\"d\"/></dgm:dataModel>"
+    );
+    let drawing = format!("<dsp:drawing {W}><dsp:spTree>{ids}</dsp:spTree></dsp:drawing>");
+    let rels = format!("<Relationships>{links}</Relationships>");
+    let parts: [(&str, &[u8]); 3] = [
+        ("word/x.xml", data.as_bytes()),
+        ("word/d.xml", drawing.as_bytes()),
+        ("word/_rels/d.xml.rels", rels.as_bytes()),
+    ];
+    let body = format!("{BODY}{PAGE_BREAK}{}", graphic(ids));
+    let model = word_with(dir.path(), &body, "", links, &parts);
+    try_import(dir.path(), &model).unwrap();
+    // Its texts take the place of the drawing.
+    assert!(render(dir.path()).contains("Point"));
+}
+
+#[test]
 fn odd_charts_of_libreoffice_give_a_valid_template() {
     let dir = tempfile::tempdir().unwrap();
     let start = std::time::Instant::now();
@@ -1020,6 +1067,35 @@ fn parts_that_cannot_be_read_are_named() {
             "{notes}"
         );
     }
+}
+
+#[test]
+fn notes_are_few_and_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let count = 300;
+    let links: String = (0..count)
+        .map(|i| format!("<Relationship Id=\"h{i}\" Type=\"x/x\" Target=\"h{i}.xml\"/>"))
+        .collect();
+    let headers: String = (0..count)
+        .map(|i| format!("<w:headerReference r:id=\"h{i}\"/>"))
+        .collect();
+    let body = format!("{BODY}<w:sectPr>{headers}</w:sectPr>");
+    let notes = notes_of(dir.path(), &word_with(dir.path(), &body, "", &links, &[]));
+    assert!(notes.lines().count() < 40, "{notes}");
+    std::fs::remove_dir_all(dir.path().join("brand")).unwrap();
+
+    let images: String = (0..count)
+        .map(|i| {
+            format!(
+                "<draw:frame svg:width=\"1cm\"><draw:image xlink:href=\"a{i}.png\"/></draw:frame>\
+                 <draw:frame svg:width=\"1cm\"><draw:image xlink:href=\"a.x{i}\"/></draw:frame>"
+            )
+        })
+        .collect();
+    let model = libre(dir.path(), "", &format!("<text:p>{images}</text:p>"), &[]);
+    let notes = notes_of(dir.path(), &model);
+    assert!(notes.lines().count() < 40, "{notes}");
+    assert_eq!(notes.matches("a linked image is not").count(), 1, "{notes}");
 }
 
 #[test]

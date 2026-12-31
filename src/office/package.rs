@@ -27,6 +27,8 @@ pub(super) const MAX_PARTS: usize = 5000;
 pub(super) const MAX_NODES: usize = 2_000_000;
 /// Nested XML elements, as in libxml2. Real documents stay below 60.
 pub(super) const MAX_DEPTH: usize = 256;
+/// Tables and shapes inside each other. Typst stops at 14 tables.
+pub(super) const MAX_NESTED: usize = 10;
 /// Attributes of one XML element.
 pub(super) const MAX_ATTRIBUTES: usize = 1000;
 /// Columns of a table. Word stops at 63.
@@ -37,6 +39,8 @@ pub(super) const MAX_NAME: usize = 1000;
 pub(super) const MAX_TABS: usize = 64;
 /// Colors of a gradient.
 pub(super) const MAX_STOPS: usize = 64;
+/// Notes of one kind about what is left out.
+pub(super) const MAX_NOTES: usize = 30;
 /// Pixels recolored in one file.
 pub(super) const MAX_PIXELS: u64 = 100_000_000;
 /// Pixels of an image, then of all those of one file.
@@ -116,7 +120,7 @@ impl Package {
     pub(super) fn leave_out(&mut self, path: &str) {
         let name = clean(path);
         let note = format!("\"{name}\" cannot be read in the model: what it holds is left out");
-        if !self.unread.contains(&note) {
+        if self.unread.len() < MAX_NOTES && !self.unread.contains(&note) {
             self.unread.push(note);
         }
     }
