@@ -147,19 +147,23 @@ export function mount(root, context) {
     };
   }
 
-  /** The rights given to a document are for this one only. */
+  /**
+   * The rights given to a document are for this one only. Those of the other screen
+   * count again when they change there: one can be taken back.
+   */
   function takeRights() {
     const memory = session.memory();
     const path = withDocument() ? context.file : null;
-    if (memory.document === path) return;
-    memory.document = path;
+    const { left } = context;
+    const given = path !== null && left && left.file === path ? left.form : null;
+    const from = JSON.stringify([path, given && given.allow, given && given.remoteImages]);
+    if (memory.from === from) return;
+    memory.from = from;
     // Its messages have buttons that would give rights to the next one.
     preview.forget();
     preview.reset();
-    const { left } = context;
-    const given = path !== null && left && left.file === path;
-    memory.allow = given ? left.form.allow : [];
-    memory.remoteImages = given ? left.form.remoteImages : false;
+    memory.allow = given ? given.allow : [];
+    memory.remoteImages = given ? given.remoteImages : false;
   }
 
   /** The engine then follows the changes of the template by itself. */

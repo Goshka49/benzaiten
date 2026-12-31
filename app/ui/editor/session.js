@@ -17,7 +17,8 @@ const newMemory = () => ({
   modes: {},
   // What the preview shows: the example, or the document of the user.
   example: false,
-  document: null,
+  // The document and the rights that these two come from.
+  from: null,
   allow: [],
   remoteImages: false,
   notes: [],
