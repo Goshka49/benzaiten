@@ -5,6 +5,7 @@
 //! settings. When the small change does not give them, the group around it is
 //! written again, then the next one, and at the end the whole file.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use anyhow::{bail, ensure, Result};
@@ -421,6 +422,9 @@ struct TreeReader<'a> {
     /// Place in the text of each character given to the parser.
     places: Vec<usize>,
     tokens: Vec<(usize, TokenType)>,
+    /// Place of each `-`, by the one that the parser gives: after the spaces and the
+    /// comment that follow.
+    dashes: BTreeMap<usize, usize>,
     stack: Vec<Open>,
     root: Option<Node>,
 }
@@ -431,15 +435,28 @@ fn read_tree(text: &str) -> Option<Tree> {
         text,
         places,
         tokens: Vec::new(),
+        dashes: BTreeMap::new(),
         stack: Vec::new(),
         root: None,
     };
-    reader.tokens = Scanner::new(clean.chars())
-        // The start of a group is not where its first key is: the order of the
-        // places would be lost.
-        .filter(|Token(_, kind)| *kind != TokenType::BlockMappingStart)
-        .map(|Token(mark, kind)| (reader.place(mark), kind))
-        .collect();
+    let mut last = 0;
+    for Token(mark, kind) in Scanner::new(clean.chars()) {
+        let mut place = reader.place(mark);
+        match kind {
+            // The start of a group is not where its first key is: the order of the
+            // places would be lost.
+            TokenType::BlockMappingStart => continue,
+            TokenType::BlockEntry => {
+                let start = line_start(text, place).max(last);
+                let dash = start + text.get(start..place)?.find('-')?;
+                reader.dashes.insert(place, dash);
+                place = dash;
+            }
+            _ => {}
+        }
+        last = place;
+        reader.tokens.push((place, kind));
+    }
     let mut parser = Parser::new_from_str(&clean);
     loop {
         let (event, mark) = parser.next_token().ok()?;
@@ -493,6 +510,11 @@ impl TreeReader<'_> {
         match event {
             Event::MappingStart(..) if is_flow => self.open(place, Shape::FlowMap(Vec::new())),
             Event::MappingStart(..) => self.open(place, Shape::BlockMap(Vec::new())),
+            // Items that are not further to the right than their key: the place is
+            // the one of the first item.
+            Event::SequenceStart(..) if self.dashes.contains_key(&place) && !self.in_items() => {
+                self.open(self.dashes[&place], Shape::Items)
+            }
             Event::SequenceStart(..) if is_flow => self.open(place, Shape::Inline),
             Event::SequenceStart(..) => self.open(place, Shape::Items),
             Event::MappingEnd | Event::SequenceEnd => {
@@ -500,7 +522,12 @@ impl TreeReader<'_> {
                 if matches!(node.shape, Shape::FlowMap(_) | Shape::Inline) {
                     // After a last `,`, the parser gives the place of this one.
                     let comma = self.text[place..].strip_prefix(',').map(|_| place + 1);
-                    node.range.end = comma.map_or(place, |p| skip_blank(self.text, p)) + 1;
+                    let end = comma.map_or(place, |p| skip_blank(self.text, p));
+                    // The first key of a group without braces can have some.
+                    if !self.text[end..].starts_with(['}', ']']) {
+                        return None;
+                    }
+                    node.range.end = end + 1;
                 }
                 self.add(String::new(), node);
             }
@@ -513,6 +540,11 @@ impl TreeReader<'_> {
             _ => {}
         }
         Some(())
+    }
+
+    fn in_items(&self) -> bool {
+        let open = self.stack.last();
+        open.is_some_and(|open| matches!(open.node.shape, Shape::Items))
     }
 
     fn open(&mut self, place: usize, shape: Shape) {
@@ -1138,6 +1170,28 @@ mod tests {
         ] {
             assert_eq!(put(before, path, "z"), after, "{before}");
         }
+    }
+
+    #[test]
+    fn the_items_of_a_list_can_start_below_their_key() {
+        for (before, path, after) in [
+            ("p:\n- { x: 1 } \n", "a", "p:\n- { x: 1 } \na: z\n"),
+            (
+                "# c\np: # d\n- { x: 1 }\n- [y]\n# e\nq: 2 # f\n",
+                "p",
+                "# c\np: z # d\n# e\nq: 2 # f\n",
+            ),
+            ("p:\n- [y]\nq: 2 # f\n", "p.x", "p:\n  x: z\nq: 2 # f\n"),
+            ("p:\r\n- x\r\n- \r\n", "a", "p:\r\n- x\r\n- \r\na: z\r\n"),
+            (
+                "p:\n  - x\n  - # c\nq: 2 # d\n",
+                "q",
+                "p:\n  - x\n  - # c\nq: z # d\n",
+            ),
+        ] {
+            assert_eq!(put(before, path, "z"), after, "{before}");
+        }
+        assert_eq!(remove("p:\n- { x: 1 }\nq: 2 # f\n", "p"), "q: 2 # f\n");
     }
 
     #[test]
