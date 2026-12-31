@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{anyhow, Result};
+use typst::comemo::Track;
 use typst::diag::{FileError, FileResult, PackageError, SourceDiagnostic, Warned};
 use typst::foundations::{Bytes, Datetime, Duration as TypstDuration};
 use typst::syntax::{DiagSpan, FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
+use typst::visualize::SvgImage;
 use typst::{compile, Library, LibraryExt, World, WorldExt};
 use typst_kit::fonts::{embedded, scan, system, FontSource, FontStore};
 pub use typst_layout::PagedDocument;
@@ -218,6 +220,58 @@ impl World for MdWorld {
     fn today(&self, _offset: Option<TypstDuration>) -> Option<Datetime> {
         None
     }
+}
+
+/// World of an image that is measured outside of its document: the fonts are there,
+/// and any image that it links to is a large one.
+struct ImageWorld(LazyHash<Library>);
+
+impl World for ImageWorld {
+    fn library(&self) -> &LazyHash<Library> {
+        &self.0
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        shared_fonts().book()
+    }
+
+    fn main(&self) -> FileId {
+        MdWorld::main_id()
+    }
+
+    fn source(&self, _: FileId) -> FileResult<Source> {
+        Err(FileError::AccessDenied)
+    }
+
+    fn file(&self, _: FileId) -> FileResult<Bytes> {
+        /// Start of a PNG image of 5000 by 5000 pixels: the rest is not read.
+        const LARGE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x13\x88\0\0\x13\x88";
+        Ok(Bytes::new(LARGE))
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        shared_fonts().font(index)
+    }
+
+    fn today(&self, _: Option<TypstDuration>) -> Option<Datetime> {
+        None
+    }
+}
+
+/// SVG image with the shapes of its texts and the place of the images that it links to,
+/// about as in a document. `SvgImage::new` leaves out both.
+pub(crate) fn whole_svg(data: Bytes) -> Option<SvgImage> {
+    /// The fonts of the document are not known. This one is in the program, and wide.
+    const FONT: &str = "DejaVu Sans Mono";
+    /// Deep enough for a link to a folder above.
+    static PLACE: OnceLock<FileId> = OnceLock::new();
+    let place = PLACE.get_or_init(|| {
+        let path = VirtualPath::new("a/".repeat(2048) + "a.svg").expect("valid path");
+        RootedPath::new(VirtualRoot::Project, path).intern()
+    });
+    let world = ImageWorld(LazyHash::new(Library::default()));
+    let world: &dyn World = &world;
+    SvgImage::with_fonts_images(data, world.track(), &[FONT], Some(*place)).ok()
 }
 
 /// 1-based line and column of a byte offset.

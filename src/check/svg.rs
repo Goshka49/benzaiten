@@ -7,10 +7,11 @@ use std::time::Instant;
 use roxmltree::{Document, Node, NodeId, ParsingOptions};
 use simplecss::{AttributeOperator, DeclarationTokenizer, PseudoClass, StyleSheet};
 use typst::foundations::Bytes;
-use typst::visualize::{ExchangeFormat, SvgImage};
+use typst::visualize::ExchangeFormat;
 
 use super::address::{cleaned, data_bytes, strip_scheme};
 use super::{filters, inflate, is_huge, pixels, Problem};
+use crate::compile;
 use crate::office::is_reasonable;
 
 /// Size of the drawing, about in bytes, each element with all that it leads to. The
@@ -50,7 +51,7 @@ pub(super) fn check(data: &Bytes, end: Instant) -> Result<(), Problem> {
         return Err(Problem::TooLarge);
     }
     drop(content);
-    let image = SvgImage::new(data.clone()).map_err(|_| Problem::Broken)?;
+    let image = compile::whole_svg(data.clone()).ok_or(Problem::Broken)?;
     filters::check(image.tree())
 }
 
@@ -165,6 +166,8 @@ struct Element<'a> {
     /// Elements inside each other in the images that it holds.
     height: u32,
     points: u64,
+    /// Letters of its own text: each one is drawn alone, with the pattern of its color.
+    letters: u64,
 }
 
 /// What an element takes, with all that it leads to.
@@ -314,11 +317,13 @@ impl<'a> Drawing<'a> {
             }
         }
 
+        let mut letters = 0;
         if matches!(tag, "text" | "tspan" | "textPath" | "tref") {
             // Each letter is a shape.
             let texts = node.children().filter(Node::is_text);
             let length: usize = texts.filter_map(|n| n.text()).map(str::len).sum();
-            size += LETTER * length as u64;
+            letters = length as u64;
+            size += LETTER * letters;
         }
         let mut height = 0;
         if matches!(tag, "image" | "feImage") {
@@ -337,6 +342,7 @@ impl<'a> Drawing<'a> {
             height,
             // The other shapes have a few ones.
             points: 16 + points.iter().sum::<u64>(),
+            letters,
         });
         Ok(())
     }
@@ -442,7 +448,8 @@ impl<'a> Drawing<'a> {
                 | "tref"
         );
         if is_shape {
-            weight.shapes = weight.shapes.saturating_add(1);
+            let shapes = 1 + self.elements[place].letters;
+            weight.shapes = weight.shapes.saturating_add(shapes);
             weight.points = weight.points.saturating_add(self.elements[place].points);
         }
         if is_shape || is_copy {

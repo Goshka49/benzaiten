@@ -3,7 +3,10 @@
 
 use usvg::filter::{Filter, Kind};
 use usvg::tiny_skia_path::Transform;
-use usvg::{ClipPath, Group, ImageKind, Mask, Node, NonZeroRect, Paint, Path, Pattern, Tree};
+use usvg::{
+    ClipPath, Fill, Group, ImageKind, Mask, Node, NonZeroRect, Paint, Path, Pattern, Stroke, Text,
+    Tree,
+};
 
 use super::Problem;
 
@@ -80,8 +83,23 @@ impl Work {
                         self.search(pattern.root(), own.pre_concat(pattern.transform()))?;
                     }
                 }
-                Node::Text(_) => {}
+                Node::Text(text) => {
+                    self.search(text.flattened(), own)?;
+                    self.search_colors(text, own)?;
+                }
             }
+        }
+        Ok(())
+    }
+
+    /// Searches the patterns of the colors of a text: they are drawn for each letter.
+    fn search_colors(&mut self, text: &Text, place: Transform) -> Result<(), Problem> {
+        for span in text.layouted() {
+            let before = self.0;
+            for pattern in used(span.fill.as_ref(), span.stroke.as_ref()) {
+                self.search(pattern.root(), place.pre_concat(pattern.transform()))?;
+            }
+            self.add((self.0 - before) * span.positioned_glyphs.len() as f64)?;
         }
         Ok(())
     }
@@ -237,8 +255,15 @@ fn pixels(area: NonZeroRect, place: Transform) -> f64 {
 }
 
 fn patterns(path: &Path) -> impl Iterator<Item = &Pattern> {
-    let fill = path.fill().map(|fill| fill.paint());
-    let stroke = path.stroke().map(|stroke| stroke.paint());
+    used(path.fill(), path.stroke())
+}
+
+fn used<'a>(
+    fill: Option<&'a Fill>,
+    stroke: Option<&'a Stroke>,
+) -> impl Iterator<Item = &'a Pattern> {
+    let fill = fill.map(|fill| fill.paint());
+    let stroke = stroke.map(|stroke| stroke.paint());
     fill.into_iter()
         .chain(stroke)
         .filter_map(|paint| match paint {

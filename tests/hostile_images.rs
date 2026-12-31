@@ -91,6 +91,66 @@ fn chain(count: usize, first: &str, next: impl Fn(usize) -> String) -> String {
 
 const RECT: &str = "<rect width='9' height='9'/>";
 
+/// Filter whose area is much larger than the drawing.
+fn large_filter(name: &str) -> String {
+    let steps = "<feGaussianBlur stdDeviation='900'/>".repeat(30);
+    format!(
+        "<filter id='{name}' filterUnits='userSpaceOnUse' x='-90000' y='-90000' \
+         width='190000' height='190000'>{steps}</filter>"
+    )
+}
+
+#[test]
+fn a_text_does_not_hide_what_its_color_needs() {
+    let text = |letters: &str| format!("<text y='50' fill='url(#p)'>{letters}</text>");
+    let pattern = |side: u32, inside: &str| {
+        format!(
+            "<pattern id='p' patternUnits='userSpaceOnUse' width='{side}' height='{side}'>\
+             {inside}</pattern>"
+        )
+    };
+    // An image as large as the pattern, for a filter.
+    let small = "<filter id='s'><feOffset/></filter>";
+    let filtered = format!("<g filter='url(#s)'>{}</g>", text("abc"));
+    let content = small.to_string() + &pattern(100_000, RECT) + &filtered;
+    left_out("a.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // A filter inside the pattern.
+    let inside = format!("<g filter='url(#f)'>{RECT}</g>");
+    let content = large_filter("f") + &pattern(100, &inside) + &text("abc");
+    left_out("b.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // The pattern is drawn again for each letter.
+    let content = pattern(100, &RECT.repeat(3000)) + &text(&"abcdefghij".repeat(3000));
+    left_out("c.svg", svg(&content).as_bytes(), TOO_LARGE);
+
+    let content = small.to_string() + &pattern(10, RECT) + &filtered + &text("A short text");
+    shown("d.svg", svg(&content).as_bytes());
+}
+
+#[test]
+fn the_filter_of_a_linked_image_is_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy("tests/fixtures/1x1.png", dir.path().join("a.png")).unwrap();
+    let steps = "<feGaussianBlur stdDeviation='900'/>".repeat(30);
+    let image = |side: u32, count: usize| {
+        let filter = format!("<filter id='f'>{steps}</filter>");
+        let image = format!("<image href='../a.png' width='{side}' height='{side}'/>");
+        svg(&(filter + &format!("<g filter='url(#f)'>{image}</g>").repeat(count)))
+    };
+    std::fs::create_dir(dir.path().join("in")).unwrap();
+    std::fs::write(dir.path().join("in/large.svg"), image(100_000, 40)).unwrap();
+    std::fs::write(dir.path().join("in/small.svg"), image(20, 1)).unwrap();
+    let (done, log) = convert(
+        dir.path(),
+        "![a](in/large.svg)\n\n![b](in/small.svg)\n",
+        &[],
+    );
+    assert!(done, "{log}");
+    assert_eq!(
+        log,
+        format!("warning: doc.md:1: {TOO_LARGE}: in/large.svg\n")
+    );
+}
+
 /// Black PNG image with one bit for each pixel: a small file for its size.
 fn plain_png(side: u32) -> Vec<u8> {
     let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
