@@ -213,6 +213,34 @@ fn the_sizes_in_a_filter_are_the_same() {
     }
 }
 
+/// Such a group is drawn apart in the PDF: the library forgets there that the whole
+/// drawing is shown smaller.
+#[test]
+fn a_group_does_not_hide_the_scale_of_a_filter() {
+    let filter = |steps: usize| {
+        let step = "<feMorphology operator='dilate' radius='20'/>".repeat(steps);
+        format!("<filter id='f'>{step}</filter>")
+    };
+    let filtered = "<g filter='url(#f)'><rect width='900' height='900'/></g>";
+    let drawing = |content: &str| format!("<svg {NS} viewBox='0 0 90000 90000'>{content}</svg>");
+    for (i, group) in [
+        format!("<g opacity='.5'>{filtered}</g>"),
+        format!("<g style='mix-blend-mode:multiply'>{filtered}</g>"),
+        format!("<mask id='m' maskUnits='userSpaceOnUse' width='900' height='900'>{filtered}</mask><g mask='url(#m)'>{RECT}</g>"),
+        format!("<pattern id='p' patternUnits='userSpaceOnUse' width='900' height='900'>{filtered}</pattern><rect width='900' height='900' fill='url(#p)'/>"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let content = drawing(&(filter(20) + group));
+        left_out(&format!("{i}.svg"), content.as_bytes(), TOO_LARGE);
+    }
+    // Without a group, it is small.
+    shown("a.svg", drawing(&(filter(20) + filtered)).as_bytes());
+    let small = format!("<filter id='f'><feOffset dx='9'/></filter><g opacity='.5'>{filtered}</g>");
+    shown("b.svg", drawing(&small).as_bytes());
+}
+
 /// Black PNG image with one bit for each pixel: a small file for its size.
 fn plain_png(side: u32) -> Vec<u8> {
     let mut data = b"\x89PNG\r\n\x1a\n".to_vec();

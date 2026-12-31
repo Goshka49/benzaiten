@@ -4,8 +4,8 @@
 use usvg::filter::{CompositeOperator, Filter, Kind};
 use usvg::tiny_skia_path::Transform;
 use usvg::{
-    ClipPath, Fill, Group, ImageKind, Mask, Node, NonZeroRect, Paint, Path, Pattern, Stroke, Text,
-    Tree,
+    BlendMode, ClipPath, Fill, Group, ImageKind, Mask, Node, NonZeroRect, Opacity, Paint, Path,
+    Pattern, Stroke, Text, Tree,
 };
 
 use super::Problem;
@@ -81,6 +81,15 @@ impl Work {
             let live = self.draw(group, place, canvas)? + 3.0 * canvas;
             return fits(live);
         }
+        let own = if group.isolate()
+            || group.mask().is_some()
+            || group.opacity() != Opacity::ONE
+            || group.blend_mode() != BlendMode::Normal
+        {
+            apart(own)
+        } else {
+            own
+        };
         let mut mask = group.mask();
         while let Some(one) = mask {
             self.search(one.root(), own)?;
@@ -96,7 +105,7 @@ impl Work {
                 }
                 Node::Path(path) => {
                     for pattern in patterns(path) {
-                        self.search(pattern.root(), own.pre_concat(pattern.transform()))?;
+                        self.search(pattern.root(), apart(own.pre_concat(pattern.transform())))?;
                     }
                 }
                 Node::Text(text) => {
@@ -113,7 +122,7 @@ impl Work {
         for span in text.layouted() {
             let before = self.done;
             for pattern in used(span.fill.as_ref(), span.stroke.as_ref()) {
-                self.search(pattern.root(), place.pre_concat(pattern.transform()))?;
+                self.search(pattern.root(), apart(place.pre_concat(pattern.transform())))?;
             }
             self.add((self.done - before) * span.positioned_glyphs.len() as f64)?;
         }
@@ -287,6 +296,14 @@ impl Work {
             Err(Problem::TooLarge)
         }
     }
+}
+
+/// Place of what is drawn apart in the PDF. The library does not know there how much
+/// smaller it is shown, and makes the images of the filters as large as without that.
+fn apart(place: Transform) -> Transform {
+    let (x, y) = place.get_scale();
+    let scale = x.max(y).max(1.0);
+    Transform::from_scale(scale, scale)
 }
 
 /// Some steps need images of the same size, or the library stops the program: the one
