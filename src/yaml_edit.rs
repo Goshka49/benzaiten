@@ -558,7 +558,10 @@ impl TreeReader<'_> {
     fn add(&mut self, name: String, value: Node) {
         let colon = match self.token_after(value.range.start.max(value.range.end.saturating_sub(1)))
         {
-            Some((place, TokenType::Value)) => Some(place + 1),
+            // The parser can lose count after an unusual line break.
+            Some((place, TokenType::Value)) if self.text[*place..].starts_with(':') => {
+                Some(place + 1)
+            }
             _ => None,
         };
         let Some(Open { node, key }) = self.stack.last_mut() else {
@@ -647,7 +650,7 @@ fn plain_len(text: &str) -> usize {
 /// Length of a text with its quotes, at the start of `text`.
 fn quoted_len(text: &str) -> Option<usize> {
     let mut chars = text.char_indices().peekable();
-    let (_, quote) = chars.next()?;
+    let (_, quote) = chars.next().filter(|(_, c)| matches!(c, '"' | '\''))?;
     while let Some((i, c)) = chars.next() {
         if c == '\\' && quote == '"' {
             chars.next();
@@ -1216,6 +1219,16 @@ mod tests {
             ),
         ] {
             assert_eq!(put(before, path, "z"), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn an_unusual_line_break_in_a_text_does_not_stop_the_program() {
+        for (yaml, path, value) in [
+            ("e: |\n x\u{85}\rb:", "a.b", text("z")),
+            ("g: >\n >é\n'é': #é", "b", Value::Null),
+        ] {
+            put_value(yaml, path, &value);
         }
     }
 
