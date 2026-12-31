@@ -57,8 +57,8 @@ impl Problem {
 /// ones in much less.
 const TIME: Duration = Duration::from_secs(20);
 
-/// Checks a file whose name, such as `a.svg`, is known. Only the SVG and PDF files
-/// have limits here.
+/// Checks a file whose name, such as `a.svg`, is known. Most of the photos are checked
+/// before, but not those that Typst finds in another way.
 pub(crate) fn file(name: &str, data: &Bytes) -> Result<(), Problem> {
     let extension = Path::new(name).extension().and_then(|ext| ext.to_str());
     // As in Typst, the extension comes first. The code of a template can also give the
@@ -68,6 +68,7 @@ pub(crate) fn file(name: &str, data: &Bytes) -> Result<(), Problem> {
         "pdf" => vector(VectorFormat::Pdf, data),
         _ => match ImageFormat::detect(data) {
             Some(ImageFormat::Vector(format)) => vector(format, data),
+            Some(ImageFormat::Raster(_)) if is_huge(data) => Err(Problem::TooLarge),
             _ => Ok(()),
         },
     }

@@ -91,6 +91,60 @@ fn chain(count: usize, first: &str, next: impl Fn(usize) -> String) -> String {
 
 const RECT: &str = "<rect width='9' height='9'/>";
 
+/// Black PNG image with one bit for each pixel: a small file for its size.
+fn plain_png(side: u32) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut part = |name: &[u8], content: &[u8]| {
+        data.extend(u32::try_from(content.len()).unwrap().to_be_bytes());
+        let mut sum = flate2::Crc::new();
+        sum.update(name);
+        sum.update(content);
+        data.extend(name);
+        data.extend(content);
+        data.extend(sum.sum().to_be_bytes());
+    };
+    let mut header = [side.to_be_bytes(); 2].concat();
+    header.extend([1, 0, 0, 0, 0]);
+    part(b"IHDR", &header);
+    let mut lines = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    let line = vec![0; 1 + side.div_ceil(8) as usize];
+    for _ in 0..side {
+        lines.write_all(&line).unwrap();
+    }
+    part(b"IDAT", &lines.finish().unwrap());
+    part(b"IEND", b"");
+    data
+}
+
+/// Typst does not read the address of a linked image as the disk does.
+#[test]
+fn an_svg_does_not_hide_a_huge_image_behind_another_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("big.png"), plain_png(60_000)).unwrap();
+    let mut places = vec![
+        "@attached/big.png".to_string(),
+        format!("@disk{}/big.png", root.display()),
+    ];
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(root.join("in/deep")).unwrap();
+        std::os::unix::fs::symlink("in/deep", root.join("short")).unwrap();
+        places.push("short/../big.png".to_string());
+    }
+    for place in places {
+        let image = format!("<image width='9' height='9' href='{place}'/>");
+        std::fs::write(root.join("a.svg"), svg(&image)).unwrap();
+        let (done, log) = convert(&root, "One\n\n![a](a.svg)\n", &[]);
+        assert!(done, "{place}: {log}");
+        assert_eq!(
+            log,
+            format!("warning: doc.md:3: {UNREADABLE}: a.svg\n"),
+            "{place}"
+        );
+    }
+}
+
 #[test]
 fn a_large_filter_is_not_drawn() {
     let shapes = format!("<g filter='url(#f)'>{RECT}</g>").repeat(40);

@@ -198,7 +198,7 @@ impl World for MdWorld {
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         let path = id.get().vpath().get_with_slash();
-        if let Some(attached) = path.strip_prefix(attachments::ROOT) {
+        if let Some(attached) = path.strip_prefix(attachments::root()) {
             let path = VirtualPath::new(attached).map_err(|_| FileError::AccessDenied)?;
             return self.read(RootedPath::new(VirtualRoot::Project, path).intern());
         }
