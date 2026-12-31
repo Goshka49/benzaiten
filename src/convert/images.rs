@@ -4,7 +4,7 @@ use super::*;
 #[cfg(test)]
 pub(super) use crate::check::decode_base64;
 pub(super) use crate::check::strip_scheme;
-use crate::check::{self, data_bytes, is_huge, TOO_LARGE, UNREADABLE};
+use crate::check::{self, data_bytes, TOO_LARGE, UNREADABLE};
 use crate::one_line;
 use crate::watch;
 
@@ -352,6 +352,7 @@ pub(super) fn check_content(data: &Bytes) -> Result<remote::Checked, &'static st
             if size.width.saturating_mul(size.height) > MAX_PIXELS {
                 return Err(TOO_LARGE);
             }
+            check::photo(data).map_err(check::Problem::message)?;
             let image = RasterImage::plain(data.clone(), format).map_err(|_| UNREADABLE)?;
             if format == ExchangeFormat::Jpg && image.width().max(image.height()) > MAX_JPEG {
                 return Err(UNREADABLE);
@@ -454,8 +455,8 @@ pub(super) fn load_image(source: &str, path: &Path, access: &Access) -> Result<(
         _ => ImageFormat::detect(&data).ok_or(UNSUPPORTED)?,
     };
     let typst_source = || format!("\"{}\"", escape_string(source));
-    if matches!(format, ImageFormat::Raster(_)) && is_huge(&data) {
-        return Err(TOO_LARGE);
+    if matches!(format, ImageFormat::Raster(_)) {
+        check::photo(&data).map_err(check::Problem::message)?;
     }
     let readable = match format {
         ImageFormat::Raster(RasterFormat::Exchange(format)) => RasterImage::plain(data, format)
