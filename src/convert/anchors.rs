@@ -10,6 +10,8 @@ pub(super) struct Place {
     /// unique: a heading in a table gets an anchor instead.
     pub(super) heading: Option<usize>,
     pub(super) names: Vec<String>,
+    /// Names that it only has if no other place has them.
+    pub(super) others: Vec<String>,
     /// Text of a heading.
     pub(super) text: Option<String>,
 }
@@ -201,7 +203,7 @@ pub(super) fn resolve_anchors(
     // Heading being read: its place, the number of open elements, its text, and
     // the one of its anchor, which has the citations as they are written.
     let mut current: Option<(Place, usize, String, String)> = None;
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    let (mut seen, mut seen_others) = (HashMap::new(), HashMap::new());
     let mut rank = 0;
     let (mut depth, mut footnote, mut table) = (0usize, None, None);
     for (at, (event, _)) in items.iter().enumerate() {
@@ -218,6 +220,7 @@ pub(super) fn resolve_anchors(
                             at,
                             heading: table.is_none().then_some(rank),
                             names: Vec::new(),
+                            others: Vec::new(),
                             text: None,
                         };
                         if table.is_none() {
@@ -244,9 +247,8 @@ pub(super) fn resolve_anchors(
                 }
                 if current.as_ref().is_some_and(|c| c.1 == depth) {
                     let (mut place, _, text, name) = current.take().expect("a heading is read");
-                    let mut names = heading_names(&name, &mut seen);
-                    names.append(&mut place.names);
-                    place.names = names;
+                    place.names.splice(0..0, heading_name(&name, &mut seen));
+                    place.others = other_names(&name, &mut seen_others);
                     place.text = Some(text.split_whitespace().collect::<Vec<_>>().join(" "));
                     places.push(place);
                 }
@@ -258,6 +260,7 @@ pub(super) fn resolve_anchors(
                     at,
                     heading: None,
                     names: vec![name.clone()],
+                    others: Vec::new(),
                     text: None,
                 }),
             },
@@ -282,9 +285,20 @@ pub(super) fn resolve_anchors(
     let mut targets: HashMap<String, Target> = HashMap::new();
     let mut numbered: HashSet<String> = HashSet::new();
     let mut labels: HashMap<usize, (String, bool)> = HashMap::new();
-    for (rank, place) in places.into_iter().enumerate() {
-        for name in place
-            .names
+    let others: Vec<Vec<String>> = places
+        .iter_mut()
+        .map(|place| std::mem::take(&mut place.others))
+        .collect();
+    let mut names: Vec<Vec<String>> = places
+        .iter_mut()
+        .map(|place| std::mem::take(&mut place.names))
+        .collect();
+    names.extend(others);
+    let count = places.len();
+    for (at, names) in names.into_iter().enumerate() {
+        let rank = at % count;
+        let place = &places[rank];
+        for name in names
             .into_iter()
             .filter(|n| wanted.iter().any(|w| w.has(n)))
         {
@@ -332,11 +346,27 @@ pub(super) fn resolve_anchors(
     (targets, numbered)
 }
 
-/// Possible anchors of a heading, most reliable first.
-pub(super) fn heading_names(text: &str, seen: &mut HashMap<String, usize>) -> Vec<String> {
-    let slug = slug(text);
+/// Anchor of a heading, as on GitHub: a number follows one that is already there.
+fn heading_name(text: &str, seen: &mut HashMap<String, usize>) -> Option<String> {
+    let slug = slug(text, true);
+    if slug.is_empty() {
+        return None;
+    }
+    let mut name = slug.clone();
+    while seen.contains_key(&name) {
+        let count = seen.entry(slug.clone()).or_insert(0);
+        *count += 1;
+        name = format!("{slug}-{count}");
+    }
+    seen.insert(name.clone(), 0);
+    Some(name)
+}
+
+/// Anchors that other programs give to a heading.
+fn other_names(text: &str, seen: &mut HashMap<String, usize>) -> Vec<String> {
+    let slug = slug(text, false);
     let mut names: Vec<String> = Vec::new();
-    // GitHub keeps a leading number in the anchor, Pandoc drops it.
+    // Pandoc drops a leading number.
     let short = slug.trim_start_matches(|c: char| !c.is_alphabetic());
     for base in [slug.as_str(), short] {
         if base.is_empty() || names.iter().any(|n| n == base) {
@@ -353,12 +383,25 @@ pub(super) fn heading_names(text: &str, seen: &mut HashMap<String, usize>) -> Ve
     names
 }
 
-/// Heading identifier, as computed by GitHub and Pandoc.
-pub(super) fn slug(text: &str) -> String {
+/// Heading identifier. GitHub keeps the marks of the letters, and the invisible one
+/// of an emoji, but not the numbers that are not digits, such as `²`.
+fn slug(text: &str, github: bool) -> String {
+    let segmenter = GraphemeClusterSegmenter::new();
+    let is_mark = |c: char| {
+        let format = matches!(c, '\u{200c}' | '\u{200d}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0000}'..='\u{e007f}');
+        // The start and the end: a mark goes with the letter before.
+        !c.is_ascii() && !format && segmenter.segment_str(&format!("a{c}")).count() == 2
+    };
+    let is_number = |c: char| {
+        matches!(c, '²' | '³' | '¹' | '¼'..='¾' | '\u{2070}'..='\u{2089}' | '⅐'..='⅟' | '①'..='⒛' | '⓪'..='⓿' | '❶'..='➓')
+            && !c.is_alphabetic()
+    };
     text.trim()
         .to_lowercase()
         .chars()
         .filter_map(|c| match c {
+            c if github && is_number(c) => None,
+            c if github && !c.is_alphanumeric() && is_mark(c) => Some(c),
             c if c.is_whitespace() => Some('-'),
             c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
             _ => None,

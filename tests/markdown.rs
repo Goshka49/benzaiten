@@ -280,6 +280,53 @@ fn links_and_anchors() {
     assert_eq!(body("<a name=\"t\"></a>a"), "a\n");
 }
 
+/// The names are those of GitHub first, then those of Pandoc.
+#[test]
+fn links_lead_to_the_heading_that_has_this_name() {
+    for (headings, links) in [
+        (
+            "# 1. Docker\n\n# Docker",
+            &[("docker", 2), ("1-docker", 1), ("docker-1", 2)][..],
+        ),
+        ("# 1. Docker", &[("docker", 1), ("1-docker", 1)]),
+        (
+            "# Foo\n\n# Foo\n\n# Foo 1",
+            &[("foo", 1), ("foo-1", 2), ("foo-1-1", 3)],
+        ),
+        (
+            "# Foo 1\n\n# Foo\n\n# Foo",
+            &[("foo", 2), ("foo-1", 1), ("foo-2", 3)],
+        ),
+        (
+            "# ⚠\u{fe0f} Note",
+            &[
+                ("\u{fe0f}-note", 1),
+                ("%EF%B8%8F-note", 1),
+                ("-note", 1),
+                ("note", 1),
+            ],
+        ),
+        ("# हिन्दी", &[("हिन्दी", 1)]),
+        ("# Cafe\u{301}", &[("cafe\u{301}", 1)]),
+        ("# Air 👩\u{200d}🚒👍\u{1f3fd}", &[("air-", 1)]),
+        ("# En m²", &[("en-m", 1), ("en-m²", 1)]),
+    ] {
+        for (name, rank) in links {
+            let out = body(&format!("[x](#{name})\n\n{headings}"));
+            assert!(
+                out.contains(&format!("#link(<heading-{rank}>)")),
+                "{name}: {out}"
+            );
+            let mut found = out.lines().filter(|line| line.starts_with("= "));
+            let heading = found.nth(rank - 1).unwrap();
+            assert!(
+                heading.ends_with(&format!(" <heading-{rank}>")),
+                "{name}: {out}"
+            );
+        }
+    }
+}
+
 #[test]
 fn refused_links_keep_their_text() {
     for url in [
