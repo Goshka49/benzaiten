@@ -246,7 +246,11 @@ impl Draft {
     pub fn save(&mut self) -> Result<()> {
         self.settings()
             .with_context(|| format!("{SETTINGS} has an error"))?;
-        let mut names: Vec<String> = self.changed.keys().cloned().collect();
+        // Nothing is left of a folder that was removed.
+        let mut names: Vec<String> = match self.source.is_dir() {
+            true => self.changed.keys().cloned().collect(),
+            false => self.names(),
+        };
         let places = names.iter().map(|name| self.place(name));
         places.collect::<Result<Vec<_>>>()?;
         // Last, once the files that it names are there.
@@ -552,6 +556,24 @@ mod tests {
         draft.save().unwrap();
         assert_eq!(std::fs::read(dir.path().join("secret.png")).unwrap(), b"x");
         assert_eq!(std::fs::read(folder.join("logo-2.png")).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_folder_that_was_removed_is_written_in_full() {
+        let (_dir, mut draft) = template(&[
+            (SETTINGS, "cover: cover.md\n"),
+            ("cover.md", "A"),
+            ("fonts/a.txt", "B"),
+        ]);
+        let source = draft.source().to_path_buf();
+        draft.set(&["font"], Some(&text("B"))).unwrap();
+        std::fs::remove_dir_all(&source).unwrap();
+        assert_eq!(draft.conflicts(), [SETTINGS]);
+        draft.save().unwrap();
+        for name in [SETTINGS, "cover.md", "fonts/a.txt"] {
+            assert!(source.join(name).is_file(), "{name}");
+        }
+        assert!(!draft.is_changed());
     }
 
     #[test]
