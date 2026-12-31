@@ -72,6 +72,8 @@ struct Reader<'p> {
     lang: String,
     /// Tables and shapes that hold what is being read.
     depth: usize,
+    /// In the drawing of a diagram, which could hold itself.
+    in_diagram: bool,
     /// From the text of the page to the cell being read.
     cell_left: f64,
     /// Elements at a fixed place, found inside them.
@@ -140,6 +142,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
         page: Page::default(),
         lang: String::new(),
         depth: 0,
+        in_diagram: false,
         cell_left: 0.0,
         fixed: Vec::new(),
         notes: HashMap::new(),

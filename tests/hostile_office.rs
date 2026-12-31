@@ -861,6 +861,31 @@ fn large_charts_and_diagrams_take_a_short_time() {
 }
 
 #[test]
+fn a_diagram_that_holds_itself_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let links = "<Relationship Id=\"x\" Type=\"x/x\" Target=\"x.xml\"/>\
+         <Relationship Id=\"d\" Type=\"x/x\" Target=\"d.xml\"/>";
+    let ids = "<dgm:relIds r:dm=\"x\"/>";
+    let data = format!(
+        "<dgm:dataModel {W}><dgm:ptLst><dgm:pt modelId=\"0\" type=\"doc\"/><dgm:pt modelId=\"1\">\
+         <dgm:t><a:t>Point</a:t></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn srcId=\"0\" destId=\"1\"/>\
+         </dgm:cxnLst><dsp:dataModelExt relId=\"d\"/></dgm:dataModel>"
+    );
+    let drawing = format!("<dsp:drawing {W}><dsp:spTree>{ids}</dsp:spTree></dsp:drawing>");
+    let rels = format!("<Relationships>{links}</Relationships>");
+    let parts: [(&str, &[u8]); 3] = [
+        ("word/x.xml", data.as_bytes()),
+        ("word/d.xml", drawing.as_bytes()),
+        ("word/_rels/d.xml.rels", rels.as_bytes()),
+    ];
+    let body = format!("{BODY}{PAGE_BREAK}{}", graphic(ids));
+    let model = word_with(dir.path(), &body, "", links, &parts);
+    try_import(dir.path(), &model).unwrap();
+    // Its texts take the place of the drawing.
+    assert!(render(dir.path()).contains("Point"));
+}
+
+#[test]
 fn odd_charts_of_libreoffice_give_a_valid_template() {
     let dir = tempfile::tempdir().unwrap();
     let start = std::time::Instant::now();

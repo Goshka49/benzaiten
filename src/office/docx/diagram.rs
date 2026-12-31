@@ -22,6 +22,9 @@ impl Reader<'_> {
         area: (f64, f64, f64, f64),
         out: &mut Vec<Placed>,
     ) {
+        if self.in_diagram {
+            return;
+        }
         let data = attr(node, "dm").and_then(|id| rels.get(id));
         let xml = data.and_then(|target| self.package.text(target));
         let doc = xml.as_ref().and_then(|xml| self.package.parse(xml).ok());
@@ -40,7 +43,9 @@ impl Reader<'_> {
                 let own = super::relations(self.package, target);
                 if let Ok(doc) = self.package.parse(&xml) {
                     if let Some(tree) = find(doc.root(), "spTree") {
+                        self.in_diagram = true;
                         self.shapes(tree, &own, area, out);
+                        self.in_diagram = false;
                     }
                 }
             }
