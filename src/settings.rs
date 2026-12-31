@@ -438,10 +438,44 @@ pub fn check(
             errors.extend(wrong.map(|problem| problem.message(&path, place)));
         }
     }
+    errors.extend(too_long(sources, merged, &uses));
     if !errors.is_empty() {
         bail!("{}", errors.join("\n"));
     }
     Ok(())
+}
+
+/// Cells of the tables made from the settings: the same limit as in the Markdown, as
+/// each one takes about 25 KB.
+const MAX_CELLS: usize = 60_000;
+
+/// Tables made from the settings that would take too much memory.
+fn too_long(sources: &[Source], merged: &Metadata, uses: &Uses) -> Vec<String> {
+    let mut found = Vec::new();
+    // With the number of columns of the `report` template.
+    for (key, look, usual) in [
+        ("recipients", "recipients-table", 5),
+        ("revisions", "revisions-table", 7),
+    ] {
+        let Some(Value::List(rows)) = merged.get(key) else {
+            continue;
+        };
+        let columns = match find(merged, &[look.to_string(), "columns".to_string()]) {
+            Some(Value::List(columns)) => columns.len(),
+            Some(_) => 1,
+            None => usual,
+        };
+        let is_shown = uses.code.as_deref().is_none_or(is_based) && uses.unused(key).is_none();
+        if is_shown && rows.len().saturating_mul(columns) > MAX_CELLS {
+            let source = sources.iter().find(|s| s.settings.get(key).is_some());
+            let place = source.map_or("the settings", |source| &source.place);
+            found.push(format!(
+                "{place}: {key}: {} entries are too many for a table (at most {MAX_CELLS} cells)",
+                rows.len()
+            ));
+        }
+    }
+    found
 }
 
 /// Whether two values are the same: the spaces around a text do not count.

@@ -234,6 +234,34 @@ fn thousands_of_choices_do_not_take_minutes() {
 }
 
 #[test]
+fn a_small_text_does_not_fill_the_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let people = "x, ".repeat(200_000);
+    let err = convert(dir.path(), &format!("recipients: [{people}]")).unwrap_err();
+    assert!(
+        err.contains("recipients: 200000 entries are too many"),
+        "{err}"
+    );
+    let fields = "$a$ ".repeat(150_000);
+    let err = convert(dir.path(), &format!("a: b\nfooter: \"{fields}\"")).unwrap_err();
+    assert!(err.contains("footer: the fields of this text"), "{err}");
+    std::fs::write(dir.path().join("cover.md"), "$a$ ".repeat(200)).unwrap();
+    let long = "word ".repeat(5_000);
+    let err = convert(dir.path(), &format!("a: {long}\ncover: cover.md")).unwrap_err();
+    assert!(err.contains("cover: the fields of this text"), "{err}");
+    // What a document can really hold.
+    convert(
+        dir.path(),
+        &format!(
+            "a: b\nfooter: \"{}\"\nrecipients: [{}]",
+            "$a$ ".repeat(200),
+            "x, ".repeat(1000)
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
 fn many_groups_inside_each_other_do_not_crash() {
     let dir = tempfile::tempdir().unwrap();
     for settings in [
