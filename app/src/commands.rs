@@ -10,7 +10,7 @@ use benzaiten_app::editor::{self, Added, Created, Editor, Json, Saved};
 use benzaiten_app::protocol::Request;
 use benzaiten_app::worker::Worker;
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 type Answer<T> = Result<T, String>;
@@ -163,11 +163,18 @@ pub fn close_document(worker: State<Worker>, session: State<Session>) {
     worker.close();
 }
 
-#[tauri::command(async)]
-pub fn export_pdf(path: PathBuf, worker: State<Worker>, session: State<Session>) -> Answer<()> {
-    worker.export(&path).map_err(failure)?;
-    lock(&session.exported).insert(path);
-    Ok(())
+/// Gives the version that was written. It can wait for a long conversion: on a thread of
+/// its own, since a computer with one core has one thread for all the commands.
+#[tauri::command]
+pub async fn export_pdf(path: PathBuf, app: AppHandle) -> Answer<u64> {
+    let export = move || {
+        let version = app.state::<Worker>().export(&path).map_err(failure)?;
+        lock(&app.state::<Session>().exported).insert(path);
+        Ok(version)
+    };
+    tauri::async_runtime::spawn_blocking(export)
+        .await
+        .map_err(failure)?
 }
 
 /// Refuses what is not a PDF of this session.

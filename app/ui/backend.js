@@ -11,6 +11,7 @@ export const pickOutput = () => core.invoke("pick_output");
 export const preview = (request) => core.invoke("preview", { request });
 export const cancel = () => core.invoke("cancel");
 export const closeDocument = () => core.invoke("close_document");
+/** Gives the version of the pages that are in the PDF. */
 export const exportPdf = (path) => core.invoke("export_pdf", { path });
 export const openFile = (path) => core.invoke("open_file", { path });
 export const showFile = (path) => core.invoke("show_file", { path });
@@ -44,5 +45,5 @@ export const onPreview = (callback) => event.listen("preview", ({ payload }) => 
 /** Calls back when files are dragged over the window, or dropped. */
 export const onDrop = (callback) => event.listen("drop", ({ payload }) => callback(payload));
 
-/** Calls back when the user closes the window and something is not saved. */
+/** Calls back when the user closes the window while a template is open. */
 export const onClosing = (callback) => event.listen("closing", () => callback());
