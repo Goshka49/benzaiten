@@ -7,6 +7,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
+    # The code exchanges values with Typst through these two crates, so it needs the
+    # versions that Typst uses. To change along with Typst.
+    ignore:
+      - dependency-name: hayro-svg
+        versions: [">=0.8.0"]
+      - dependency-name: usvg
+        versions: [">=0.48.0"]
     groups:
       cargo-minor:
         update-types: [minor, patch]
