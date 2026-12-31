@@ -241,14 +241,16 @@ impl Work {
             self.reaches(step.rect(), place)?;
             let mut inside = 0.0;
             let work = match step.kind() {
-                Kind::GaussianBlur(_) => 60.0,
+                Kind::GaussianBlur(blur) => {
+                    blurred(blur.std_dev_x().get() * x, blur.std_dev_y().get() * y)
+                }
                 Kind::DropShadow(shadow) => {
                     self.near(&[shadow.dx() * x, shadow.dy() * y])?;
-                    60.0
+                    blurred(shadow.std_dev_x().get() * x, shadow.std_dev_y().get() * y)
                 }
                 Kind::Offset(offset) => {
                     self.near(&[offset.dx() * x, offset.dy() * y])?;
-                    10.0
+                    40.0
                 }
                 Kind::Morphology(shape) => {
                     let width = around(shape.radius_x().get(), x);
@@ -262,7 +264,7 @@ impl Work {
                 Kind::Turbulence(noise) => 60.0 * (1.0 + f64::from(noise.num_octaves())),
                 Kind::DiffuseLighting(_) | Kind::SpecularLighting(_) => 60.0,
                 Kind::Tile(_) => 20.0,
-                Kind::Merge(merge) => 4.0 * (1.0 + merge.inputs().len() as f64),
+                Kind::Merge(merge) => 20.0 * (1.0 + merge.inputs().len() as f64),
                 Kind::Image(image) => {
                     // It starts at the corner of the step.
                     let corner = step.rect().transform(place);
@@ -271,7 +273,7 @@ impl Work {
                     inside = self.draw(image.root(), place, area)?;
                     4.0
                 }
-                _ => 10.0,
+                _ => 40.0,
             };
             self.add(work * area)?;
             kept += area;
@@ -295,6 +297,16 @@ impl Work {
         } else {
             Err(Problem::TooLarge)
         }
+    }
+}
+
+/// Work of a blur for each pixel. The library computes a small one in another way,
+/// which is slower.
+fn blurred(x: f32, y: f32) -> f64 {
+    if x < 2.0 || y < 2.0 {
+        330.0
+    } else {
+        120.0
     }
 }
 

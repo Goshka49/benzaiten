@@ -213,6 +213,21 @@ fn the_sizes_in_a_filter_are_the_same() {
     }
 }
 
+/// A blur of a few pixels is computed in another way than a large one, and slowly.
+#[test]
+fn many_small_blurs_are_not_drawn() {
+    let blurred = |steps: usize, count: usize| {
+        let steps = "<feGaussianBlur stdDeviation='.5'/>".repeat(steps);
+        let shape = "<rect width='1900' height='1900' filter='url(#f)'/>".repeat(count);
+        format!(
+            "<svg {NS} viewBox='0 0 2000 2000'><filter id='f'>{steps}</filter>\
+             <g opacity='.5'>{shape}</g></svg>"
+        )
+    };
+    left_out("a.svg", blurred(6, 3).as_bytes(), TOO_LARGE);
+    shown("b.svg", blurred(1, 1).as_bytes());
+}
+
 /// Such a group is drawn apart in the PDF: the library forgets there that the whole
 /// drawing is shown smaller.
 #[test]
