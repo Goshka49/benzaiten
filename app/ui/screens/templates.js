@@ -153,6 +153,9 @@ export function mount(root, context) {
     const path = withDocument() ? context.file : null;
     if (memory.document === path) return;
     memory.document = path;
+    // Its messages have buttons that would give rights to the next one.
+    preview.forget();
+    preview.reset();
     const { left } = context;
     const given = path !== null && left && left.file === path;
     memory.allow = given ? left.form.allow : [];
