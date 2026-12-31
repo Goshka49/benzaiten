@@ -188,7 +188,8 @@ impl Template {
     fn in_folder(name: &str, dir: PathBuf) -> Self {
         let name = match embedded(name) {
             Some(_) => format!("custom-{name}"),
-            None => name.to_string(),
+            // The path of its files is a text of the Typst code.
+            None => name.replace(['"', '\\'], "_"),
         };
         Self {
             name,

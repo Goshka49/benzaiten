@@ -159,6 +159,24 @@ fn choices_that_repeat_each_other_do_not_fill_the_memory() {
     assert_eq!(count, 1, "{messages}");
 }
 
+/// The name goes in the Typst code.
+#[cfg(unix)]
+#[test]
+fn a_template_can_have_any_folder_name() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("doc.md"), "# T\n").unwrap();
+    for name in ["a\"b", "a\\b", "a b", "é#$", "'"] {
+        let folder = dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let code = "#import \"part.typ\": part\n#let template(meta, body) = { part; body }";
+        std::fs::write(folder.join("template.typ"), code).unwrap();
+        std::fs::write(folder.join("part.typ"), "#let part = [x]").unwrap();
+        let out = benzaiten(dir.path(), &["doc.md", "-t", &format!("./{name}")]);
+        let messages = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{name}: {messages}");
+    }
+}
+
 #[test]
 fn many_groups_inside_each_other_do_not_crash() {
     let dir = tempfile::tempdir().unwrap();
