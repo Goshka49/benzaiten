@@ -1142,7 +1142,14 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 continue;
             }
             let field = |name: &str| Run::Field(name.to_string(), base.clone());
+            let hidden = base.hidden == Some(true);
             match node.tag_name().name() {
+                "content-control" | "ruby-text" | "note" | "s" | "tab" | "line-break" | "title"
+                | "subject" | "author-name" | "initial-creator" | "creator" | "date"
+                | "creation-date" | "modification-date" | "print-date" | "page-number"
+                | "page-count" | "user-defined" | "placeholder"
+                    if hidden => {}
+                _ if hidden && is_drawing(node) => {}
                 "span" => {
                     let mut style = base.clone();
                     if let Some(name) = attr(node, "style-name") {

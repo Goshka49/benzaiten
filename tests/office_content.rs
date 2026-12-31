@@ -671,3 +671,20 @@ fn lists_of_the_cover_keep_their_marks() {
     let text = Import::libre(&cover, styles, &[]).cover();
     assert!(text.contains("a) first b) second a) again"), "{text}");
 }
+
+/// Hidden fields and notes, as in Word.
+#[test]
+fn hidden_fields_of_libreoffice_stay_hidden() {
+    let hidden = "<style:style style:name=\"Hid\" style:family=\"text\"><style:text-properties \
+         text:display=\"none\"/></style:style>";
+    let cover = "<text:p>shown<text:subject/><text:span text:style-name=\"Hid\"><text:author-name/>\
+         <text:s text:c=\"3\"/><text:tab/><text:user-defined text:name=\"Client\">GONE1</text:user-defined>\
+         <text:note><text:note-citation>7</text:note-citation><text:note-body><text:p>GONE2</text:p>\
+         </text:note-body></text:note></text:span></text:p>";
+    let import = Import::libre(cover, hidden, &[]);
+    let source = std::fs::read_to_string(import.dir.path().join("brand/cover.typ")).unwrap();
+    assert!(source.contains("subject"), "{source}");
+    for gone in ["author", "client", "GONE", "#tab", "\u{2077}"] {
+        assert!(!source.contains(gone), "{gone}: {source}");
+    }
+}
