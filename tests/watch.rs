@@ -178,6 +178,25 @@ fn all_that_the_pdf_shows_is_watched() {
     assert!(warnings.iter().any(|w| w.contains("no-folder")));
 }
 
+/// Typst lays out the parts of a document in several threads.
+#[test]
+fn an_image_shown_by_the_code_of_a_style_is_watched() {
+    let turned = "<!-- landscape -->\nWide **b**\n<!-- /landscape -->\n\nText\n\n".repeat(6);
+    let svg =
+        |size: u32| format!("<svg xmlns='http://www.w3.org/2000/svg' width='{size}' height='9'/>");
+    let folder = Folder::new(&[
+        ("a.md", &turned),
+        (
+            "style.typ",
+            "#show strong: it => layout(size => image(\"mark.svg\", width: 9pt))\n",
+        ),
+        ("mark.svg", &svg(9)),
+    ]);
+    let watch = folder.watch(&["a.md", "-s", "style.typ"]);
+    folder.write("mark.svg", &svg(10));
+    assert_eq!(watch.wait("a.pdf written ("), [""; 0]);
+}
+
 #[test]
 fn only_the_documents_concerned_are_converted() {
     let folder = Folder::new(&[("a.md", "A\n"), ("b.md", "B ![](b.svg)\n"), ("c.md", "C\n")]);

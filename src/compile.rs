@@ -26,7 +26,8 @@ use crate::document::Document;
 use crate::source::{self, Use};
 use crate::standards::{self, Standards};
 use crate::template::{embedded_fonts, Template};
-use crate::{pdf_image, remote, watch};
+use crate::watch::{self, Stamps};
+use crate::{pdf_image, remote};
 
 /// Fonts of the program and of the system. They are the same for all the
 /// documents, and searching the system takes time: this is done once.
@@ -72,6 +73,9 @@ struct MdWorld {
     library: LazyHash<Library>,
     /// Files of the disk that were read.
     used: Mutex<BTreeSet<PathBuf>>,
+    /// The same with those that are missing, as they were before. Typst reads some of
+    /// them in other threads.
+    looked: Mutex<Stamps>,
 }
 
 impl MdWorld {
@@ -91,7 +95,13 @@ impl MdWorld {
             fonts,
             library: LazyHash::new(Library::default()),
             used: Mutex::default(),
+            looked: Mutex::default(),
         }
+    }
+
+    fn look(&self, path: &Path) {
+        let mut looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
+        watch::look(path, &mut looked);
     }
 
     /// Identifier of the main source file.
@@ -137,7 +147,7 @@ impl MdWorld {
             Err(refusal) => match self.access.resolve(Path::new(raw)) {
                 Ok(path) => path,
                 Err(_) if refusal == Refusal::Missing => {
-                    watch::note(&asked);
+                    self.look(&asked);
                     return Err(FileError::NotFound(asked));
                 }
                 Err(_) => {
@@ -147,7 +157,7 @@ impl MdWorld {
                 }
             },
         };
-        watch::note(&path);
+        self.look(&path);
         match disk::read(&path) {
             Ok(data) => {
                 let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
@@ -331,6 +341,9 @@ impl Compiler {
     /// Laid out document, and the warnings of Typst.
     pub fn compile(&self) -> (Result<PagedDocument>, Vec<String>) {
         let Warned { output, warnings } = compile::<PagedDocument>(&self.world);
+        let mut looked = self.world.looked.lock().unwrap_or_else(|e| e.into_inner());
+        watch::note_all(std::mem::take(&mut looked));
+        drop(looked);
         let mut unknown_fonts = HashSet::new();
         let mut messages = Vec::new();
         for warning in &warnings {
