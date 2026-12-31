@@ -786,7 +786,7 @@ fn check_value<'a>(
             }
             return;
         }
-        (Columns, Value::Map(map)) if map.iter().any(|(key, _)| key == "field") => {
+        (Columns, Value::Map(map)) if map.iter().any(is_field) => {
             return check_group(map, COLUMN, path, found);
         }
         _ => {}
@@ -798,6 +798,11 @@ fn check_value<'a>(
             what: What::Wrong(expected_of(kind)),
         });
     }
+}
+
+/// `field`, with the name of a field.
+fn is_field((key, value): &(String, Value)) -> bool {
+    key == "field" && matches!(value, Value::Text(_))
 }
 
 fn check_group<'a>(
