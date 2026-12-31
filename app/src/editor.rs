@@ -236,7 +236,7 @@ impl Editor {
 
     /// Creates a template in the storage folder, and opens it.
     pub fn create(&self, name: &str, from: Option<From>) -> Result<Created> {
-        let place = template::free_place(name)?;
+        template::free_place(name)?;
         let notes = match from {
             None => template::create(Path::new(name), None)?.notes,
             Some(From::Template { name: from }) => {
@@ -244,13 +244,8 @@ impl Editor {
                 Vec::new()
             }
             Some(From::Office { path }) => {
-                let import = || template::create(Path::new(name), Some(&path));
-                apart(import)
-                    .inspect_err(|_| {
-                        // It was free: what is there is half of the new template.
-                        let _ = std::fs::remove_dir_all(&place);
-                    })?
-                    .notes
+                // It removes what it wrote if it fails, and nothing else.
+                apart(|| template::create(Path::new(name), Some(&path)))?.notes
             }
         };
         let notes = notes
