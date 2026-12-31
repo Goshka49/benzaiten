@@ -81,7 +81,7 @@ export function mount(root, context) {
   const folder = h("p", { class: "folder" });
   const form = optionForm({
     templates: context.templates,
-    pick: { template: () => ask(backend.pickTemplate), folder: () => ask(backend.pickFolder) },
+    pick: { template: () => ask(backend.pickTemplate), folder: pickFolder },
     onChange: () => preview.refresh(),
     saved: left && left.form,
   });
@@ -146,6 +146,13 @@ export function mount(root, context) {
     } finally {
       picking = false;
     }
+  }
+
+  /** Another document can be dropped while the dialog is open: it gets no right. */
+  async function pickFolder() {
+    const from = file;
+    const path = await ask(backend.pickFolder);
+    return from === file ? path : null;
   }
 
   async function choose() {
