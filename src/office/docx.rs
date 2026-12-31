@@ -1939,6 +1939,7 @@ fn table_borders(node: Option<Node>) -> [Stroke; 6] {
 fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Option<Vec<(String, Vec<u8>)>> {
     let doc = package.parse(xml).ok()?;
     let mut fonts = Vec::new();
+    let mut files = HashSet::new();
     for font in doc.descendants().filter(|n| n.has_tag_name_local("font")) {
         let name = attr(font, "name").and_then(slug).unwrap_or_default();
         for kind in ["Regular", "Bold", "Italic", "BoldItalic"] {
@@ -1964,7 +1965,13 @@ fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Option<Vec<(
             for (i, byte) in data.iter_mut().take(32).enumerate() {
                 *byte ^= key[i % 16];
             }
-            fonts.push((format!("fonts/{name}-{}.ttf", kind.to_lowercase()), data));
+            let kind = kind.to_lowercase();
+            let mut file = format!("fonts/{name}-{kind}.ttf");
+            if !files.insert(file.clone()) {
+                file = format!("fonts/{name}-{kind}-{}.ttf", fonts.len() + 1);
+                files.insert(file.clone());
+            }
+            fonts.push((file, data));
         }
     }
     Some(fonts)

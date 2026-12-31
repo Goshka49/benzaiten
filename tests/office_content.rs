@@ -688,3 +688,40 @@ fn hidden_fields_of_libreoffice_stay_hidden() {
         assert!(!source.contains(gone), "{gone}: {source}");
     }
 }
+
+/// Two fonts whose names give the same file name.
+#[test]
+fn embedded_fonts_do_not_replace_each_other() {
+    let key = "{00000000-0000-0000-0000-000000000000}";
+    let long = "A font with a name of more than forty characters";
+    let fonts: String = [("My Font", "a"), ("My-Font", "b"), (long, "c")]
+        .iter()
+        .map(|(name, id)| {
+            format!(
+                "<w:font w:name=\"{name}\"><w:embedRegular r:id=\"{id}\" w:fontKey=\"{key}\"/></w:font>"
+            )
+        })
+        .collect();
+    let links: String = ["a", "b", "c"]
+        .map(|id| format!("<Relationship Id=\"{id}\" Type=\"x/font\" Target=\"/{id}.odttf\"/>"))
+        .concat();
+    let import = Import::word(
+        "",
+        &[
+            ("fontTable.xml", format!("<w:fonts {W}>{fonts}</w:fonts>")),
+            (
+                "_rels/fontTable.xml.rels",
+                format!("<Relationships>{links}</Relationships>"),
+            ),
+            ("a.odttf", "first".to_string()),
+            ("b.odttf", "second".to_string()),
+            ("c.odttf", "third".to_string()),
+        ],
+    );
+    let files = std::fs::read_dir(import.dir.path().join("brand/fonts")).unwrap();
+    let mut files: Vec<String> = files
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["first", "second", "third"]);
+}
