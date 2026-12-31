@@ -358,6 +358,13 @@ pub(super) fn copy(from: &Path, to: &Path, access: Option<&Access>) -> Result<()
 /// on every system.
 pub(super) fn check_name(name: &str) -> Result<()> {
     const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
+    // Windows also keeps `com1` to `com9` and `lpt1` to `lpt9`, with any extension.
+    let first = name.split('.').next().unwrap_or_default().trim_end();
+    let first = first.to_lowercase();
+    let port = first
+        .strip_prefix("com")
+        .or_else(|| first.strip_prefix("lpt"));
+    let is_port = port.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']));
     let mut parts = Path::new(name).components();
     let single = matches!(
         (parts.next(), parts.next()),
@@ -370,7 +377,8 @@ pub(super) fn check_name(name: &str) -> Result<()> {
         && !name.starts_with(['.', '-'])
         && !name.ends_with('.')
         && !name.contains(wrong)
-        && !RESERVED.contains(&name.to_lowercase().as_str());
+        && !is_port
+        && !RESERVED.contains(&first.as_str());
     ensure!(valid, "this name cannot be used for a template: {name}");
     Ok(())
 }
@@ -583,11 +591,12 @@ mod tests {
 
     #[test]
     fn a_name_is_the_one_of_a_folder() {
-        for name in ["house", "Notre charte 2", "é"] {
+        for name in ["house", "Notre charte 2", "é", "com", "com10", "a.nul"] {
             assert!(check_name(name).is_ok(), "{name}");
         }
         for name in [
-            "", " a", ".a", "..", "a/b", r"a\b", "a:b", "nul", "a.", "-a",
+            "", " a", ".a", "..", "a/b", r"a\b", "a:b", "nul", "a.", "-a", "COM1", "lpt9.old",
+            "Con.a",
         ] {
             assert!(check_name(name).is_err(), "{name}");
         }
