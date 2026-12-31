@@ -816,6 +816,23 @@ fn there_is_a_limit_to_the_list() {
     );
 }
 
+/// A key is not searched again for each sign that follows it, nor a bracket that
+/// has no end.
+#[test]
+fn a_huge_line_is_read_in_a_short_time() {
+    let dir = folder(SOURCES);
+    let input = dir.path().join("doc.md");
+    for (start, unit) in [("@zz", ":"), ("", "@{ "), ("", "@zz [ "), ("", "[@zz; ")] {
+        let line = unit.repeat(1_000_000 / unit.len());
+        let md = format!("---\nbibliography: s.bib\n---\n{start}{line}\n");
+        fs::write(&input, md).unwrap();
+        let time = Instant::now();
+        prepare(&Args::parse_from([Path::new("benzaiten"), &input])).unwrap();
+        let limit = Duration::from_secs(10);
+        assert!(time.elapsed() < limit, "{unit:?}: {:?}", time.elapsed());
+    }
+}
+
 #[test]
 fn commands_that_change_the_look_are_left_out() {
     let sources = r"@book{a, title = {A \emph{B \textbf{{C}} d} \unknown{e} \'{E}}, volume = {}}";

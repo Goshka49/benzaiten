@@ -1542,10 +1542,11 @@ fn split_long_word(text: &str) -> Option<(&str, &str, &str)> {
 
 /// Finds a web address: (text before, address, text after).
 fn split_url(text: &str) -> Option<(&str, &str, &str)> {
-    let start = [text.find("https://"), text.find("http://")]
-        .into_iter()
-        .flatten()
-        .min()?;
+    // One search for both schemes: the text is not read up to its end each time.
+    let start = text.match_indices("http").find_map(|(at, _)| {
+        let rest = &text[at..];
+        (rest.starts_with("https://") || rest.starts_with("http://")).then_some(at)
+    })?;
     let tail = &text[start..];
     let end = tail
         .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '«' | '»'))

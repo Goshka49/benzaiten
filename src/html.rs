@@ -155,9 +155,13 @@ pub const ESCAPED_AT: char = '\0';
 
 /// Whether the `@` at the start of a text was written `\@` or `&#64;`.
 fn is_escaped_at(markdown: &str, text: &str, start: usize) -> bool {
+    // First, or many backslashes would be counted again for each text.
+    if !text.starts_with('@') {
+        return false;
+    }
     let before = &markdown.as_bytes()[..start];
     let backslashes = before.iter().rev().take_while(|b| **b == b'\\').count();
-    text.starts_with('@') && (backslashes % 2 == 1 || !markdown[start..].starts_with('@'))
+    backslashes % 2 == 1 || !markdown[start..].starts_with('@')
 }
 
 /// Lines of a text, to find the one of an offset.
