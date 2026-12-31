@@ -56,8 +56,9 @@
   result
 }
 
-// Settings can arrive as text ("12pt", "1.15") or as booleans.
-#let to-number(value) = if type(value) == str { float(value) } else { value }
+// Settings can arrive as text ("12pt", "1.15") or as booleans. As for the lengths, a
+// number without limits would stop Typst.
+#let to-number(value) = if type(value) == str { calc.clamp(float(value), -10000, 10000) } else { value }
 #let is-true(value) = value == true or (type(value) == str and lower(value) in ("true", "yes", "on"))
 #let is-false(value) = value == false or (type(value) == str and lower(value) in ("false", "no", "off"))
 
