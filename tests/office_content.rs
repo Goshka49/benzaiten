@@ -671,3 +671,57 @@ fn lists_of_the_cover_keep_their_marks() {
     let text = Import::libre(&cover, styles, &[]).cover();
     assert!(text.contains("a) first b) second a) again"), "{text}");
 }
+
+/// Hidden fields and notes, as in Word.
+#[test]
+fn hidden_fields_of_libreoffice_stay_hidden() {
+    let hidden = "<style:style style:name=\"Hid\" style:family=\"text\"><style:text-properties \
+         text:display=\"none\"/></style:style>";
+    let cover = "<text:p>shown<text:subject/><text:span text:style-name=\"Hid\"><text:author-name/>\
+         <text:s text:c=\"3\"/><text:tab/><text:user-defined text:name=\"Client\">GONE1</text:user-defined>\
+         <text:note><text:note-citation>7</text:note-citation><text:note-body><text:p>GONE2</text:p>\
+         </text:note-body></text:note></text:span></text:p>";
+    let import = Import::libre(cover, hidden, &[]);
+    let source = std::fs::read_to_string(import.dir.path().join("brand/cover.typ")).unwrap();
+    assert!(source.contains("subject"), "{source}");
+    for gone in ["author", "client", "GONE", "#tab", "\u{2077}"] {
+        assert!(!source.contains(gone), "{gone}: {source}");
+    }
+}
+
+/// Two fonts whose names give the same file name.
+#[test]
+fn embedded_fonts_do_not_replace_each_other() {
+    let key = "{00000000-0000-0000-0000-000000000000}";
+    let long = "A font with a name of more than forty characters";
+    let fonts: String = [("My Font", "a"), ("My-Font", "b"), (long, "c")]
+        .iter()
+        .map(|(name, id)| {
+            format!(
+                "<w:font w:name=\"{name}\"><w:embedRegular r:id=\"{id}\" w:fontKey=\"{key}\"/></w:font>"
+            )
+        })
+        .collect();
+    let links: String = ["a", "b", "c"]
+        .map(|id| format!("<Relationship Id=\"{id}\" Type=\"x/font\" Target=\"/{id}.odttf\"/>"))
+        .concat();
+    let import = Import::word(
+        "",
+        &[
+            ("fontTable.xml", format!("<w:fonts {W}>{fonts}</w:fonts>")),
+            (
+                "_rels/fontTable.xml.rels",
+                format!("<Relationships>{links}</Relationships>"),
+            ),
+            ("a.odttf", "first".to_string()),
+            ("b.odttf", "second".to_string()),
+            ("c.odttf", "third".to_string()),
+        ],
+    );
+    let files = std::fs::read_dir(import.dir.path().join("brand/fonts")).unwrap();
+    let mut files: Vec<String> = files
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["first", "second", "third"]);
+}

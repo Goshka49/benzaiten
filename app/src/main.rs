@@ -67,9 +67,10 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<Editor>().is_changed() {
+                if window.state::<Editor>().is_open() {
                     api.prevent_close();
-                    // The interface asks what to do, then calls `quit`.
+                    // What was just typed is not here yet. The interface sends it, asks
+                    // what to do if something is not saved, then calls `quit`.
                     let _ = window.emit("closing", ());
                 }
                 return;

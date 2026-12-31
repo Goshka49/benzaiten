@@ -438,10 +438,44 @@ pub fn check(
             errors.extend(wrong.map(|problem| problem.message(&path, place)));
         }
     }
+    errors.extend(too_long(sources, merged, &uses));
     if !errors.is_empty() {
         bail!("{}", errors.join("\n"));
     }
     Ok(())
+}
+
+/// Cells of the tables made from the settings: the same limit as in the Markdown, as
+/// each one takes about 25 KB.
+const MAX_CELLS: usize = 60_000;
+
+/// Tables made from the settings that would take too much memory.
+fn too_long(sources: &[Source], merged: &Metadata, uses: &Uses) -> Vec<String> {
+    let mut found = Vec::new();
+    // With the number of columns of the `report` template.
+    for (key, look, usual) in [
+        ("recipients", "recipients-table", 5),
+        ("revisions", "revisions-table", 7),
+    ] {
+        let Some(Value::List(rows)) = merged.get(key) else {
+            continue;
+        };
+        let columns = match find(merged, &[look.to_string(), "columns".to_string()]) {
+            Some(Value::List(columns)) => columns.len(),
+            Some(_) => 1,
+            None => usual,
+        };
+        let is_shown = uses.code.as_deref().is_none_or(is_based) && uses.unused(key).is_none();
+        if is_shown && rows.len().saturating_mul(columns) > MAX_CELLS {
+            let source = sources.iter().find(|s| s.settings.get(key).is_some());
+            let place = source.map_or("the settings", |source| &source.place);
+            found.push(format!(
+                "{place}: {key}: {} entries are too many for a table (at most {MAX_CELLS} cells)",
+                rows.len()
+            ));
+        }
+    }
+    found
 }
 
 /// Whether two values are the same: the spaces around a text do not count.
@@ -752,7 +786,7 @@ fn check_value<'a>(
             }
             return;
         }
-        (Columns, Value::Map(map)) if map.iter().any(|(key, _)| key == "field") => {
+        (Columns, Value::Map(map)) if map.iter().any(is_field) => {
             return check_group(map, COLUMN, path, found);
         }
         _ => {}
@@ -764,6 +798,11 @@ fn check_value<'a>(
             what: What::Wrong(expected_of(kind)),
         });
     }
+}
+
+/// `field`, with the name of a field.
+fn is_field((key, value): &(String, Value)) -> bool {
+    key == "field" && matches!(value, Value::Text(_))
 }
 
 fn check_group<'a>(
@@ -935,7 +974,7 @@ fn unit(text: &str) -> Option<&str> {
 /// What the document and its template do with the keys.
 struct Uses {
     /// Fields `$name$` of the texts, and texts in one word.
-    names: Vec<String>,
+    names: BTreeSet<String>,
     /// Names of the choices: a document can misspell them too.
     choices: Vec<String>,
     /// Code of the template, if it has its own.
@@ -967,7 +1006,7 @@ impl Uses {
             )
         };
         let mut uses = Self {
-            names: Vec::new(),
+            names: BTreeSet::new(),
             choices: Vec::new(),
             code: code.map(str::to_string),
             files: String::new(),
@@ -1014,7 +1053,7 @@ impl Uses {
         match value {
             Value::Text(text) => {
                 if !text.contains(char::is_whitespace) {
-                    self.names.push(text.clone());
+                    self.names.insert(text.clone());
                 }
                 self.add_fields(text);
             }
@@ -1037,7 +1076,7 @@ impl Uses {
     fn knows(&self, key: &str) -> bool {
         let is = |name: &String| name == key;
         pages::COMPUTED.contains(&key)
-            || self.names.iter().any(is)
+            || self.names.contains(key)
             || self.choices.iter().any(is)
             || self.in_code(key)
     }
@@ -1053,13 +1092,14 @@ impl Uses {
         let others = BUILT_IN.iter().map(|(name, _)| *name);
         let known = common
             .chain(others.filter(|name| is_read(name)))
-            .chain(self.choices.iter().map(String::as_str));
+            // A template has a few of them. A file with thousands would take minutes.
+            .chain(self.choices.iter().take(100).map(String::as_str));
         closest(key, known)
     }
 
     /// What to do instead of using this key, when it has no effect.
     fn unused(&self, key: &str) -> Option<String> {
-        let used = self.names.iter().any(|name| name == key) || self.in_code(key);
+        let used = self.names.contains(key) || self.in_code(key);
         (self.unused.contains(&key) && !used).then(|| self.advice.to_string())
     }
 }
@@ -1094,7 +1134,7 @@ fn code_of(entry: String, template: &Template, access: &Access) -> String {
             Some(data) => data.ok().map(|data| data.into_owned()),
             None => disk::real_path(&file)
                 .and_then(|path| access.resolve(&path).ok())
-                .and_then(|path| std::fs::read(path).ok()),
+                .and_then(|path| disk::read(&path).ok()),
         };
         let code = String::from_utf8(data.unwrap_or_default()).unwrap_or_default();
         for name in code.split('"').filter(|name| name.ends_with(".typ")) {
@@ -1136,7 +1176,10 @@ fn closest<'a>(key: &str, known: impl Iterator<Item = &'a str>) -> Option<String
         return None;
     }
     let simple = key.to_lowercase().replace(['_', ' '], "-");
+    let length = simple.chars().count();
     known
+        // Two letters at most are added or removed.
+        .filter(|name| name.chars().count().abs_diff(length) <= 2)
         .map(|name| (distance(&simple, name), name))
         .filter(|(distance, name)| {
             let limit = match name.len() {

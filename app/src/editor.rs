@@ -236,7 +236,7 @@ impl Editor {
 
     /// Creates a template in the storage folder, and opens it.
     pub fn create(&self, name: &str, from: Option<From>) -> Result<Created> {
-        let place = template::free_place(name)?;
+        template::free_place(name)?;
         let notes = match from {
             None => template::create(Path::new(name), None)?.notes,
             Some(From::Template { name: from }) => {
@@ -244,13 +244,8 @@ impl Editor {
                 Vec::new()
             }
             Some(From::Office { path }) => {
-                let import = || template::create(Path::new(name), Some(&path));
-                apart(import)
-                    .inspect_err(|_| {
-                        // It was free: what is there is half of the new template.
-                        let _ = std::fs::remove_dir_all(&place);
-                    })?
-                    .notes
+                // It removes what it wrote if it fails, and nothing else.
+                apart(|| template::create(Path::new(name), Some(&path)))?.notes
             }
         };
         let notes = notes
@@ -265,8 +260,8 @@ impl Editor {
         lock(&self.draft).as_ref().map(State::of)
     }
 
-    pub fn is_changed(&self) -> bool {
-        lock(&self.draft).as_ref().is_some_and(Draft::is_changed)
+    pub fn is_open(&self) -> bool {
+        lock(&self.draft).is_some()
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut Draft) -> Result<T>) -> Result<(T, State)> {
@@ -401,7 +396,7 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join("template.yaml"), "color: \"#111111\"\n").unwrap();
         let editor = Editor::default();
-        assert!(editor.state().is_none());
+        assert!(editor.state().is_none() && !editor.is_open());
         let state = editor.open(folder.to_str().unwrap()).unwrap();
         assert_eq!((state.origin, state.dirty), ("folder", false));
 
@@ -409,7 +404,7 @@ mod tests {
         let state = editor
             .set(&path, &Json(Value::Text("$page$".into())))
             .unwrap();
-        assert!(state.dirty && editor.is_changed());
+        assert!(state.dirty && editor.is_open());
         let settings = serde_json::to_value(state.settings).unwrap();
         assert_eq!(
             settings,
@@ -423,7 +418,7 @@ mod tests {
         let working = editor.state().unwrap().folder;
         assert!(working.is_dir());
         editor.clear();
-        assert!(!working.exists());
+        assert!(!working.exists() && !editor.is_open());
     }
 
     #[test]

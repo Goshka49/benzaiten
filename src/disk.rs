@@ -52,9 +52,19 @@ fn to_real(path: &str, windows: bool) -> Option<String> {
 }
 
 /// Content of a file that a document names. A pipe would block the program for
-/// ever, and a device may have no end.
+/// ever, and a device may have no end. A file with holes can say that it is larger than
+/// the memory, and take no place on the disk.
 pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-    let kind = path.metadata()?.file_type();
+    const MAX: u64 = 1 << 30;
+
+    let info = path.metadata()?;
+    let kind = info.file_type();
+    if kind.is_file() && info.len() > MAX {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "file larger than 1 GB",
+        ));
+    }
     // Reading a folder gives the error of the system.
     if kind.is_file() || kind.is_dir() {
         return std::fs::read(path);
@@ -98,6 +108,16 @@ mod tests {
         let before = new("a.pdf");
         std::fs::write(dir.path().join("a.pdf"), "").unwrap();
         assert_eq!(new("a.pdf"), before);
+    }
+
+    #[test]
+    fn a_file_with_holes_does_not_fill_the_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len((1 << 30) + 1).unwrap();
+        let error = read(&path).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::FileTooLarge);
     }
 
     fn there_and_back(path: &str, windows: bool) -> (String, String) {

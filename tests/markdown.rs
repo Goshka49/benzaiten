@@ -280,6 +280,60 @@ fn links_and_anchors() {
     assert_eq!(body("<a name=\"t\"></a>a"), "a\n");
 }
 
+/// The names are those of GitHub first, then those of Pandoc.
+#[test]
+fn links_lead_to_the_heading_that_has_this_name() {
+    for (headings, links) in [
+        (
+            "# 1. Docker\n\n# Docker",
+            &[("docker", 2), ("1-docker", 1), ("docker-1", 2)][..],
+        ),
+        ("# 1. Docker", &[("docker", 1), ("1-docker", 1)]),
+        (
+            "# Foo\n\n# Foo\n\n# Foo 1",
+            &[("foo", 1), ("foo-1", 2), ("foo-1-1", 3)],
+        ),
+        (
+            "# Foo 1\n\n# Foo\n\n# Foo",
+            &[("foo", 2), ("foo-1", 1), ("foo-2", 3)],
+        ),
+        (
+            "# ⚠\u{fe0f} Note",
+            &[
+                ("\u{fe0f}-note", 1),
+                ("%EF%B8%8F-note", 1),
+                ("-note", 1),
+                ("note", 1),
+            ],
+        ),
+        ("# हिन्दी", &[("हिन्दी", 1)]),
+        ("# Cafe\u{301}", &[("cafe\u{301}", 1)]),
+        ("# Air 👩\u{200d}🚒👍\u{1f3fd}", &[("air-", 1)]),
+        ("# En m²", &[("en-m", 1), ("en-m²", 1)]),
+    ] {
+        for (name, rank) in links {
+            let out = body(&format!("[x](#{name})\n\n{headings}"));
+            assert!(
+                out.contains(&format!("#link(<heading-{rank}>)")),
+                "{name}: {out}"
+            );
+            let mut found = out.lines().filter(|line| line.starts_with("= "));
+            let heading = found.nth(rank - 1).unwrap();
+            assert!(
+                heading.ends_with(&format!(" <heading-{rank}>")),
+                "{name}: {out}"
+            );
+        }
+    }
+}
+
+/// A link without a text shows the words of a heading apart.
+#[test]
+fn the_text_of_a_heading_keeps_its_line_breaks() {
+    let (text, _) = render("[](#foobar) [](#ab)\n\nFoo\nbar\n===\n\n# A<br>B");
+    assert!(text.starts_with("Foo bar   A B"), "{text}");
+}
+
 #[test]
 fn refused_links_keep_their_text() {
     for url in [
@@ -325,6 +379,25 @@ fn tables() {
         "{merged}"
     );
     assert!(merged.contains("caption: [C]"), "{merged}");
+    // Each caption is shown.
+    for (md, caption) in [
+        (
+            "Table: A\n\n<table><caption>B</caption><tr><td>c</table>",
+            "A \\\nB",
+        ),
+        (
+            "Table: A\n\n<table><caption></caption><tr><td>c</table>",
+            "A",
+        ),
+        (
+            "<table><caption>A</caption><caption>B</caption><tr><td>c</table>",
+            "A \\\nB",
+        ),
+    ] {
+        let out = body(md);
+        assert!(out.contains(&format!("caption: [{caption}]")), "{out}");
+        text(md);
+    }
     // Rows of any length, and spans that make no sense.
     for md in [
         "<table><tr><td>a<tr><td>b<td>c</table>",
@@ -469,6 +542,17 @@ fn huge_html_is_read_in_a_short_time() {
         }
     }
     eprintln!("{:?}", start.elapsed());
+}
+
+/// The text of a line is not searched up to its end again for each of its parts.
+#[test]
+fn a_huge_line_is_read_in_a_short_time() {
+    for unit in ["http://a.b ", "https:// ", "\\", "a@b.c ", "# "] {
+        let start = Instant::now();
+        conv(&unit.repeat(1_000_000 / unit.len()));
+        let limit = Duration::from_secs(8);
+        assert!(start.elapsed() < limit, "{unit:?}: {:?}", start.elapsed());
+    }
 }
 
 // Definition lists

@@ -210,10 +210,11 @@ fn find(text: &str, sources: &Sources) -> Vec<Found> {
             // `@key [p. 12]`.
             let mut detail = String::new();
             if let Some(more) = text[end..].strip_prefix([' ', '\n']) {
-                let inside = more.strip_prefix('[').and_then(|more| more.split_once(']'));
-                if let Some((inside, _)) = inside.filter(|(text, _)| !text.contains(['[', '@'])) {
-                    detail = plain(inside);
-                    end += inside.len() + 3;
+                let inside = more.strip_prefix('[').unwrap_or_default();
+                let close = inside.find(['[', ']', '@']);
+                if let Some(close) = close.filter(|at| inside[*at..].starts_with(']')) {
+                    detail = plain(&inside[..close]);
+                    end += close + 3;
                 }
             }
             at = end;
@@ -251,14 +252,22 @@ fn starts_key(before: &str) -> bool {
 /// Key at the start of a text, after its `@`, and the length of both. As for
 /// Pandoc, a sign at the end is one of the sentence, unless the key has it.
 fn read_key(text: &str, known: impl Fn(&str) -> bool) -> Option<(&str, usize)> {
+    /// Signs at the end that a key can have: each one is a search of the key.
+    const MAX_SIGNS: usize = 20;
     let rest = text.strip_prefix('@')?;
     if let Some(inside) = rest.strip_prefix('{') {
-        let key = &inside[..inside.find('}')?];
+        let end = inside.find(['{', '}'])?;
+        if !inside[end..].starts_with('}') {
+            return None;
+        }
+        let key = &inside[..end];
         return (!key.trim().is_empty()).then_some((key, key.len() + 3));
     }
     let sign = |c: char| "_:.#$%&-+?<>~/*".contains(c);
     let end = rest.find(|c: char| !c.is_alphanumeric() && !sign(c));
     let mut key = &rest[..end.unwrap_or(rest.len())];
+    let bare = key.trim_end_matches(|c| sign(c) && c != '_').len();
+    key = &key[..key.len().min(bare + MAX_SIGNS)];
     while !known(key) && key.ends_with(|c| sign(c) && c != '_') {
         key = &key[..key.len() - 1];
     }

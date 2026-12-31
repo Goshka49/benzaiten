@@ -871,6 +871,52 @@ fn first_and_even_pages_keep_their_header() {
     );
 }
 
+/// The last pages keep their header when one element ends two sections.
+#[test]
+fn a_control_can_hold_several_sections() {
+    let dir = tempfile::tempdir().unwrap();
+    let end = |header: &str| {
+        format!(
+            "<w:p><w:pPr><w:sectPr><w:headerReference w:type=\"default\" r:id=\"{header}\"/>\
+             </w:sectPr></w:pPr></w:p>"
+        )
+    };
+    let text = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let sections = format!(
+        "{}{}{}{}",
+        text("One"),
+        end("one.xml"),
+        text("Two"),
+        end("two.xml")
+    );
+    for body in [
+        sections.clone(),
+        format!("<w:sdt><w:sdtContent>{sections}</w:sdtContent></w:sdt>"),
+    ] {
+        let model = word(dir.path(), &format!("{body}{}", text("Closing words")));
+        extend(
+            &model,
+            &[("header", "one.xml"), ("header", "two.xml")],
+            &[
+                ("word/one.xml", band("hdr", "Header one")),
+                ("word/two.xml", band("hdr", "Header two")),
+            ],
+            "",
+        );
+        let (folder, _) = import(dir.path(), &model);
+        let pages = pages(dir.path());
+        assert_eq!(pages.len(), 3, "{pages:?}");
+        for (page, expected) in pages.iter().zip([
+            ["Header one", "One"],
+            ["Header two", "Text."],
+            ["ACME (Paris)", "Closing words"],
+        ]) {
+            assert!(expected.iter().all(|text| page.contains(text)), "{pages:?}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
 #[test]
 fn the_first_header_goes_to_the_cover_when_there_is_one() {
     let dir = tempfile::tempdir().unwrap();

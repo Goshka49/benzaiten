@@ -1153,6 +1153,29 @@ fn a_table_without_room_for_its_columns_becomes_paragraphs() {
     assert!(squeeze(&out.text).contains("identifier14x199zword"));
 }
 
+/// Repeated on each page, the header and its note left no room for the rows, and the
+/// pages never ended.
+#[test]
+fn a_tall_header_with_a_footnote_has_an_end() {
+    let dir = folder();
+    let style = "#set page(width: 300pt, height: 200pt, margin: 20pt, numbering: none)";
+    fs::write(dir.path().join("style.typ"), style).unwrap();
+    fs::write(dir.path().join("s.bib"), "@book{a, title={T}, year=2020}").unwrap();
+    let notes = "bibliography: s.bib\ncitation-style: chicago-notes";
+    for (header, note) in [("lang: en", "[^1]"), (notes, "[@a]")] {
+        for lines in 1..14 {
+            let tall = "a<br>".repeat(lines);
+            for rows in ["| b |\n", "| b<br>b<br>b<br>b |\n"] {
+                let md = format!(
+                    "---\n{header}\n---\n\n| {tall}x{note} |\n|---|\n{rows}| end |\n\n[^1]: Note\n"
+                );
+                let out = try_render(dir.path(), &md).unwrap();
+                assert!(out.text.contains("end"), "{lines} {}", out.text);
+            }
+        }
+    }
+}
+
 #[test]
 fn a_table_tells_what_it_does_not_show() {
     let mut md = "| a |\n|---|\n".to_string();

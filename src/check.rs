@@ -5,12 +5,13 @@
 //! nothing can stop a program that has no memory or no stack left.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
+use image::ImageDecoder;
 use typst::foundations::Bytes;
 use typst::utils::hash128;
 use typst::visualize::{ImageFormat, VectorFormat};
@@ -57,8 +58,8 @@ impl Problem {
 /// ones in much less.
 const TIME: Duration = Duration::from_secs(20);
 
-/// Checks a file whose name, such as `a.svg`, is known. Only the SVG and PDF files
-/// have limits here.
+/// Checks a file whose name, such as `a.svg`, is known. Most of the photos are checked
+/// before, but not those that Typst finds in another way.
 pub(crate) fn file(name: &str, data: &Bytes) -> Result<(), Problem> {
     let extension = Path::new(name).extension().and_then(|ext| ext.to_str());
     // As in Typst, the extension comes first. The code of a template can also give the
@@ -68,6 +69,7 @@ pub(crate) fn file(name: &str, data: &Bytes) -> Result<(), Problem> {
         "pdf" => vector(VectorFormat::Pdf, data),
         _ => match ImageFormat::detect(data) {
             Some(ImageFormat::Vector(format)) => vector(format, data),
+            Some(ImageFormat::Raster(_)) => photo(data),
             _ => Ok(()),
         },
     }
@@ -151,9 +153,88 @@ pub(crate) fn is_huge(data: &[u8]) -> bool {
     pixels(data) > MAX_PIXELS
 }
 
+/// Checks a photo before it is decoded: its size, and what it takes with the others of
+/// the document. Typst keeps all of them in memory.
+pub(crate) fn photo(data: &[u8]) -> Result<(), Problem> {
+    static DECODED: Mutex<(usize, Decoded)> = Mutex::new((0, Decoded::new()));
+
+    if is_huge(data) {
+        return Err(Problem::TooLarge);
+    }
+    let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format();
+    let decoder = reader.ok().and_then(|reader| reader.into_decoder().ok());
+    // The libraries tell what is wrong with a damaged one.
+    let Some(decoder) = decoder else {
+        return Ok(());
+    };
+    let mut decoded = DECODED.lock().unwrap_or_else(|e| e.into_inner());
+    let now = compile::generation();
+    if decoded.0 != now {
+        *decoded = (now, Decoded::new());
+    }
+    let key = hash128(data);
+    decoded.1.add(key, data.len() as u64, decoder.total_bytes())
+}
+
+/// Photos of a document. A few files of some kilobytes can take all the memory.
+struct Decoded {
+    known: BTreeSet<u128>,
+    /// Bytes in memory that the size of the files does not explain.
+    hidden: u64,
+}
+
+impl Decoded {
+    const MAX: u64 = 4 << 30;
+    /// How much an ordinary photo grows once decoded, at most.
+    const GROWTH: u64 = 100;
+
+    const fn new() -> Self {
+        Self {
+            known: BTreeSet::new(),
+            hidden: 0,
+        }
+    }
+
+    fn add(&mut self, key: u128, file: u64, memory: u64) -> Result<(), Problem> {
+        if self.known.contains(&key) {
+            return Ok(());
+        }
+        let hidden = self.hidden + memory.saturating_sub(file.saturating_mul(Self::GROWTH));
+        if hidden > Self::MAX {
+            return Err(Problem::TooLarge);
+        }
+        self.hidden = hidden;
+        self.known.insert(key);
+        Ok(())
+    }
+}
+
 /// Pixels of a photo, or zero if it is something else.
 fn pixels(data: &[u8]) -> u64 {
     let reader = image::ImageReader::new(std::io::Cursor::new(data)).with_guessed_format();
     let size = reader.ok().and_then(|reader| reader.into_dimensions().ok());
     size.map_or(0, |(width, height)| u64::from(width) * u64::from(height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_photos_of_a_document_have_a_limit_together() {
+        const GB: u64 = 1 << 30;
+        let mut decoded = Decoded::new();
+        // Real photos, however many.
+        for key in 0..1000 {
+            assert_eq!(decoded.add(key, 3 << 20, 60 << 20), Ok(()));
+        }
+        // Empty ones of a few kilobytes.
+        for key in 1000..1004 {
+            assert_eq!(decoded.add(key, 0, GB), Ok(()));
+        }
+        assert_eq!(decoded.add(2000, 1000, GB), Err(Problem::TooLarge));
+        // One that is repeated is decoded once.
+        assert_eq!(decoded.add(1000, 0, GB), Ok(()));
+        assert_eq!(decoded.add(2001, 3 << 20, 60 << 20), Ok(()));
+    }
 }

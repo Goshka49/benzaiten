@@ -1,5 +1,7 @@
 //! YAML metadata at the top of the document.
 
+use std::collections::HashMap;
+
 use anyhow::{anyhow, bail, Context, Result};
 use yaml_rust2::parser::{Event, Parser};
 use yaml_rust2::scanner::TScalarStyle;
@@ -63,8 +65,21 @@ impl Metadata {
 }
 
 fn merge(map: &mut Vec<(String, Value)>, defaults: Vec<(String, Value)>) {
-    for (key, default) in defaults {
-        match (map.iter_mut().find(|(k, _)| *k == key), default) {
+    // Place of each default. The keys are not searched one by one: a file can hold
+    // thousands of them.
+    let mut known = HashMap::new();
+    for (place, (key, _)) in map.iter().enumerate() {
+        known.entry(key).or_insert(place);
+    }
+    let mut len = map.len();
+    let mut places = Vec::with_capacity(defaults.len());
+    for (key, _) in &defaults {
+        let place = *known.entry(key).or_insert(len);
+        len += usize::from(place == len);
+        places.push(place);
+    }
+    for ((key, default), place) in defaults.into_iter().zip(places) {
+        match (map.get_mut(place), default) {
             (None, default) => map.push((key, default)),
             (Some((_, Value::Map(inner))), Value::Map(default)) => merge(inner, default),
             _ => {}
@@ -305,6 +320,18 @@ mod tests {
         let (meta, _) = split("---\nnote: |  \n  a  \n  b \t\n    \n  c\nx: y  \n---\n").unwrap();
         assert_eq!(meta.text("note"), Some("a  \nb\n\nc\n"));
         assert_eq!(meta.text("x"), Some("y"));
+    }
+
+    #[test]
+    fn defaults_only_fill_in_what_is_missing() {
+        let read = |yaml: &str| parse_file(yaml).unwrap();
+        let mut meta = read("a: 1\np: { x: 1 }\nq: 1\na: 2\n");
+        // A key written twice completes the first one.
+        meta.add_defaults(read(
+            "b: 3\na: 4\np: { x: 5, y: 6 }\nq: { z: 7 }\nr: { s: 8 }\nb: 9\nr: { t: 10 }\n",
+        ));
+        let expected = "a: 1\np: { x: 1, y: 6 }\nq: 1\na: 2\nb: 3\nr: { s: 8, t: 10 }\n";
+        assert_eq!(meta, read(expected));
     }
 
     #[test]

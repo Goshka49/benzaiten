@@ -80,5 +80,27 @@ fn a_new_template_is_created_changed_and_seen() {
     assert!(editor.create("model", Some(from)).is_err());
     let names = benzaiten::template::available();
     assert!(!names.iter().any(|(name, _)| name == "model"));
+
+    // Nor removes the template that another program makes in the meantime.
+    #[cfg(unix)]
+    {
+        let model = home.path().join("slow.docx");
+        let made = std::process::Command::new("mkfifo").arg(&model).status();
+        assert!(made.unwrap().success());
+        let other = state.path.with_file_name("slow");
+        std::thread::scope(|scope| {
+            let from = From::Office {
+                path: model.clone(),
+            };
+            let create = scope.spawn(|| editor.create("slow", Some(from)));
+            // Opens once the import reads it, so after its check of the name.
+            let pipe = fs::OpenOptions::new().write(true).open(&model).unwrap();
+            fs::create_dir(&other).unwrap();
+            fs::write(other.join("template.yaml"), "mine").unwrap();
+            drop(pipe);
+            assert!(create.join().unwrap().is_err());
+        });
+        assert_eq!(saved(&other), "mine");
+    }
     editor.clear();
 }

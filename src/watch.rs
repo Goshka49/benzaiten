@@ -54,11 +54,27 @@ thread_local! {
 pub fn note(path: &Path) {
     NOTED.with_borrow_mut(|noted| {
         if let Some(files) = noted {
-            if !files.contains_key(path) {
-                files.insert(path.to_path_buf(), stamp(path));
+            look(path, files);
+        }
+    });
+}
+
+/// The same for files that another thread has read: `look` gives their stamps.
+pub fn note_all(read: Stamps) {
+    NOTED.with_borrow_mut(|noted| {
+        if let Some(files) = noted {
+            for (path, stamp) in read {
+                files.entry(path).or_insert(stamp);
             }
         }
     });
+}
+
+/// Adds the stamp of a file that is about to be read.
+pub fn look(path: &Path, files: &mut Stamps) {
+    if !files.contains_key(path) {
+        files.insert(path.to_path_buf(), stamp(path));
+    }
 }
 
 /// Files whose stamps are not the same.

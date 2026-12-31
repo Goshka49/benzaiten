@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- A few lines of Markdown, a small image or a small office document could use all the
+  memory, never end, or stop the program: a tall table header with a footnote, some filters
+  of an SVG, many nearly empty photos, very long lines, a SmartArt drawing that holds
+  itself, a page that names a pipe, or settings with thousands of entries.
+- In the application, a right given to a document (a folder, the network) could go to
+  another one that was opened in the meantime, or stay in the template editor after it was
+  taken back.
+- Saving an open template no longer writes through a link that leads out of its folder.
+
+### Changed
+
+- The header of a table that holds a footnote is not repeated on the next pages.
+- `recipients` and `revisions` have at most 60,000 cells, and a field can no longer be
+  repeated thousands of times in a header, a footer or a page.
+- An SVG with a lighting, displacement or arithmetic filter inside another filter is not
+  shown, and a warning tells it.
+- A file of more than 1 GB is not read.
+
+### Fixed
+
+- The application asks before it closes when a text was just typed in the template editor.
+- Changing a setting in the template editor no longer loses the comments of some
+  `template.yaml` files, for example when a list starts in the same column as its key.
+- An open template whose folder was removed is saved in full.
+- A failed import or copy no longer removes a template that another program made with the
+  same name.
+- The application tells when the PDF is older than the document, and when an export failed
+  after another document was opened. "Cancel" also works on a computer with one core.
+- Internal links lead to the heading that GitHub would choose, also with emoji, accents
+  and headings of the same name.
+- Both captions of a table that has two are shown.
+- `--watch` follows the images that the code of a style or a template shows.
+- `--new-template --from`: embedded fonts with close names no longer replace each other,
+  hidden fields of LibreOffice stay hidden, and pages after a content control have the right
+  header and size.
+
 ## 0.8.0
 
 **md2pdf is now Benzaiten**, with a new logo. The PDFs stay the same, but the old name is no

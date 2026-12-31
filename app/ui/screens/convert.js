@@ -29,9 +29,12 @@ export function mount(root, context) {
 
   // PDF written last, and whether the document changed since.
   let exported = null;
+  // Version of the last conversion that ended.
+  let converted = 0;
   let exporting = false;
   let usable = false;
-  let lastExport = Promise.resolve();
+  // Whether the last export worked, once it is done.
+  let lastExport = Promise.resolve(true);
 
   // What another screen left as it was.
   const { left } = context;
@@ -81,7 +84,7 @@ export function mount(root, context) {
   const folder = h("p", { class: "folder" });
   const form = optionForm({
     templates: context.templates,
-    pick: { template: () => ask(backend.pickTemplate), folder: () => ask(backend.pickFolder) },
+    pick: { template: () => ask(backend.pickTemplate), folder: pickFolder },
     onChange: () => preview.refresh(),
     saved: left && left.form,
   });
@@ -146,6 +149,13 @@ export function mount(root, context) {
     } finally {
       picking = false;
     }
+  }
+
+  /** Another document can be dropped while the dialog is open: it gets no right. */
+  async function pickFolder() {
+    const from = file;
+    const path = await ask(backend.pickFolder);
+    return from === file ? path : null;
   }
 
   async function choose() {
@@ -252,7 +262,9 @@ export function mount(root, context) {
 
   /** A new version makes the PDF written before an old one. */
   function outdate({ state, version }) {
-    if (state === "working" || !exported || !exported.path || exported.version === version) return;
+    if (state === "working") return;
+    converted = version;
+    if (!exported || !exported.path || exported.version >= version) return;
     exported.old = true;
     showResult();
   }
@@ -279,15 +291,18 @@ export function mount(root, context) {
     try {
       // The last choices have to reach Rust before the export.
       await preview.sent();
-      await backend.exportPdf(path);
-      done = { path, version: preview.version(), old: false };
+      const version = await backend.exportPdf(path);
+      // The document can change before the file is written.
+      done = { path, version, old: version < converted };
     } catch (error) {
       done = { error: t("exportFailed", { error: String(error) }) };
     }
     exporting = false;
     if (from === file) exported = done;
+    else if (done.error) tell(done.error);
     showResult();
     showExport();
+    return !done.error;
   }
 
   function showResult() {
@@ -344,9 +359,7 @@ export function mount(root, context) {
 
   ready = async () => {
     if (picking) return false;
-    if (!exporting) return true;
-    await lastExport;
-    return !(exported && exported.error);
+    return exporting ? lastExport : true;
   };
 
   leave = () => {

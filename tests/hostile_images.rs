@@ -91,6 +91,225 @@ fn chain(count: usize, first: &str, next: impl Fn(usize) -> String) -> String {
 
 const RECT: &str = "<rect width='9' height='9'/>";
 
+/// Filter whose area is much larger than the drawing.
+fn large_filter(name: &str) -> String {
+    let steps = "<feGaussianBlur stdDeviation='900'/>".repeat(30);
+    format!(
+        "<filter id='{name}' filterUnits='userSpaceOnUse' x='-90000' y='-90000' \
+         width='190000' height='190000'>{steps}</filter>"
+    )
+}
+
+#[test]
+fn a_text_does_not_hide_what_its_color_needs() {
+    let text = |letters: &str| format!("<text y='50' fill='url(#p)'>{letters}</text>");
+    let pattern = |side: u32, inside: &str| {
+        format!(
+            "<pattern id='p' patternUnits='userSpaceOnUse' width='{side}' height='{side}'>\
+             {inside}</pattern>"
+        )
+    };
+    // An image as large as the pattern, for a filter.
+    let small = "<filter id='s'><feOffset/></filter>";
+    let filtered = format!("<g filter='url(#s)'>{}</g>", text("abc"));
+    let content = small.to_string() + &pattern(100_000, RECT) + &filtered;
+    left_out("a.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // A filter inside the pattern.
+    let inside = format!("<g filter='url(#f)'>{RECT}</g>");
+    let content = large_filter("f") + &pattern(100, &inside) + &text("abc");
+    left_out("b.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // The pattern is drawn again for each letter.
+    let content = pattern(100, &RECT.repeat(3000)) + &text(&"abcdefghij".repeat(3000));
+    left_out("c.svg", svg(&content).as_bytes(), TOO_LARGE);
+
+    let content = small.to_string() + &pattern(10, RECT) + &filtered + &text("A short text");
+    shown("d.svg", svg(&content).as_bytes());
+}
+
+#[test]
+fn the_filter_of_a_linked_image_is_measured() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::copy("tests/fixtures/1x1.png", dir.path().join("a.png")).unwrap();
+    let steps = "<feGaussianBlur stdDeviation='900'/>".repeat(30);
+    let image = |side: u32, count: usize| {
+        let filter = format!("<filter id='f'>{steps}</filter>");
+        let image = format!("<image href='../a.png' width='{side}' height='{side}'/>");
+        svg(&(filter + &format!("<g filter='url(#f)'>{image}</g>").repeat(count)))
+    };
+    std::fs::create_dir(dir.path().join("in")).unwrap();
+    std::fs::write(dir.path().join("in/large.svg"), image(100_000, 40)).unwrap();
+    std::fs::write(dir.path().join("in/small.svg"), image(20, 1)).unwrap();
+    let (done, log) = convert(
+        dir.path(),
+        "![a](in/large.svg)\n\n![b](in/small.svg)\n",
+        &[],
+    );
+    assert!(done, "{log}");
+    assert_eq!(
+        log,
+        format!("warning: doc.md:1: {TOO_LARGE}: in/large.svg\n")
+    );
+}
+
+/// The library stops the program when the place of a part does not fit in its numbers.
+#[test]
+fn a_filter_does_not_reach_too_far() {
+    let filtered = |filter: &str| svg(&format!("{filter}<g filter='url(#f)'>{RECT}</g>"));
+    for (i, step) in [
+        "<feFlood width='1e10' height='1'/>",
+        "<feOffset dx='1e10'/>",
+        "<feDropShadow dx='1' dy='1e10' stdDeviation='1'/>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let content = filtered(&format!("<filter id='f'>{step}</filter>"));
+        left_out(&format!("{i}.svg"), content.as_bytes(), TOO_LARGE);
+    }
+    // Also a filter in the content of another one.
+    let content = format!(
+        "<filter id='f'><feOffset/></filter>\
+         <filter id='g' filterUnits='userSpaceOnUse' x='1e10' width='9000' height='9'>\
+         <feFlood/></filter>\
+         <g filter='url(#f)'>{RECT}<g filter='url(#g)'>{RECT}</g></g>"
+    );
+    left_out("in.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // Ordinary, far from the origin, as in maps.
+    let content = "<filter id='f'><feDropShadow dx='1' dy='1' stdDeviation='1'/></filter>\
+         <g transform='translate(-500000 -4000000)'><g filter='url(#f)'>\
+         <rect x='500009' y='4000009' width='9' height='9'/></g></g>";
+    shown("map.svg", svg(content).as_bytes());
+}
+
+/// These steps need images of the same size: the library stops the program when the
+/// one of the drawing has another size than the filter.
+#[test]
+fn the_sizes_in_a_filter_are_the_same() {
+    let light = "<feDistantLight azimuth='45' elevation='45'/>";
+    for (i, step) in [
+        format!("<feDiffuseLighting>{light}</feDiffuseLighting>"),
+        format!("<feSpecularLighting>{light}</feSpecularLighting>"),
+        "<feComposite in2='SourceAlpha' operator='arithmetic' k2='1'/>".to_string(),
+        "<feDisplacementMap in2='SourceGraphic' scale='9'/>".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let filters = format!(
+            "<filter id='f'>{step}</filter>\
+             <filter id='small' x='0' y='0' width='.5' height='.5'><feOffset/></filter>"
+        );
+        // Two filters with their own areas.
+        let content = format!("{filters}<g filter='url(#small) url(#f)'>{RECT}</g>");
+        left_out(&format!("two{i}.svg"), svg(&content).as_bytes(), UNREADABLE);
+        // In a group that is cut.
+        let content = format!(
+            "{filters}<g filter='url(#small)'>{RECT}<g filter='url(#f)'>\
+             <rect width='90' height='90'/></g></g>"
+        );
+        left_out(&format!("in{i}.svg"), svg(&content).as_bytes(), UNREADABLE);
+        let content = format!("{filters}<g filter='url(#f) url(#f)'>{RECT}</g>");
+        shown(&format!("same{i}.svg"), svg(&content).as_bytes());
+    }
+}
+
+/// A blur of a few pixels is computed in another way than a large one, and slowly.
+#[test]
+fn many_small_blurs_are_not_drawn() {
+    let blurred = |steps: usize, count: usize| {
+        let steps = "<feGaussianBlur stdDeviation='.5'/>".repeat(steps);
+        let shape = "<rect width='1900' height='1900' filter='url(#f)'/>".repeat(count);
+        format!(
+            "<svg {NS} viewBox='0 0 2000 2000'><filter id='f'>{steps}</filter>\
+             <g opacity='.5'>{shape}</g></svg>"
+        )
+    };
+    left_out("a.svg", blurred(6, 3).as_bytes(), TOO_LARGE);
+    shown("b.svg", blurred(1, 1).as_bytes());
+}
+
+/// Such a group is drawn apart in the PDF: the library forgets there that the whole
+/// drawing is shown smaller.
+#[test]
+fn a_group_does_not_hide_the_scale_of_a_filter() {
+    let filter = |steps: usize| {
+        let step = "<feMorphology operator='dilate' radius='20'/>".repeat(steps);
+        format!("<filter id='f'>{step}</filter>")
+    };
+    let filtered = "<g filter='url(#f)'><rect width='900' height='900'/></g>";
+    let drawing = |content: &str| format!("<svg {NS} viewBox='0 0 90000 90000'>{content}</svg>");
+    for (i, group) in [
+        format!("<g opacity='.5'>{filtered}</g>"),
+        format!("<g style='mix-blend-mode:multiply'>{filtered}</g>"),
+        format!("<mask id='m' maskUnits='userSpaceOnUse' width='900' height='900'>{filtered}</mask><g mask='url(#m)'>{RECT}</g>"),
+        format!("<pattern id='p' patternUnits='userSpaceOnUse' width='900' height='900'>{filtered}</pattern><rect width='900' height='900' fill='url(#p)'/>"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let content = drawing(&(filter(20) + group));
+        left_out(&format!("{i}.svg"), content.as_bytes(), TOO_LARGE);
+    }
+    // Without a group, it is small.
+    shown("a.svg", drawing(&(filter(20) + filtered)).as_bytes());
+    let small = format!("<filter id='f'><feOffset dx='9'/></filter><g opacity='.5'>{filtered}</g>");
+    shown("b.svg", drawing(&small).as_bytes());
+}
+
+/// Black PNG image with one bit for each pixel: a small file for its size.
+fn plain_png(side: u32) -> Vec<u8> {
+    let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut part = |name: &[u8], content: &[u8]| {
+        data.extend(u32::try_from(content.len()).unwrap().to_be_bytes());
+        let mut sum = flate2::Crc::new();
+        sum.update(name);
+        sum.update(content);
+        data.extend(name);
+        data.extend(content);
+        data.extend(sum.sum().to_be_bytes());
+    };
+    let mut header = [side.to_be_bytes(); 2].concat();
+    header.extend([1, 0, 0, 0, 0]);
+    part(b"IHDR", &header);
+    let mut lines = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    let line = vec![0; 1 + side.div_ceil(8) as usize];
+    for _ in 0..side {
+        lines.write_all(&line).unwrap();
+    }
+    part(b"IDAT", &lines.finish().unwrap());
+    part(b"IEND", b"");
+    data
+}
+
+/// Typst does not read the address of a linked image as the disk does.
+#[test]
+fn an_svg_does_not_hide_a_huge_image_behind_another_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("big.png"), plain_png(60_000)).unwrap();
+    let mut places = vec![
+        "@attached/big.png".to_string(),
+        format!("@disk{}/big.png", root.display()),
+    ];
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(root.join("in/deep")).unwrap();
+        std::os::unix::fs::symlink("in/deep", root.join("short")).unwrap();
+        places.push("short/../big.png".to_string());
+    }
+    for place in places {
+        let image = format!("<image width='9' height='9' href='{place}'/>");
+        std::fs::write(root.join("a.svg"), svg(&image)).unwrap();
+        let (done, log) = convert(&root, "One\n\n![a](a.svg)\n", &[]);
+        assert!(done, "{place}: {log}");
+        assert_eq!(
+            log,
+            format!("warning: doc.md:3: {UNREADABLE}: a.svg\n"),
+            "{place}"
+        );
+    }
+}
+
 #[test]
 fn a_large_filter_is_not_drawn() {
     let shapes = format!("<g filter='url(#f)'>{RECT}</g>").repeat(40);

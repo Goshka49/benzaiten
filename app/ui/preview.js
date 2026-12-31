@@ -258,7 +258,6 @@ export function previewArea({ backend, request, onFix, onStep, onState, clean, t
     focus: () => view.scroller.focus({ preventScroll: true }),
     /** Resolves when Rust knows the last request. */
     sent: () => sent,
-    version: () => version,
     /** Rust waits for a new request. */
     stopped: () => stopped,
 

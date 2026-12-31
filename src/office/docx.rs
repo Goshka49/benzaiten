@@ -18,7 +18,7 @@ use super::model::{
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::numbering::{indents, Numbering};
-use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NODES, MAX_TABS};
+use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_TABS};
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
@@ -72,6 +72,8 @@ struct Reader<'p> {
     lang: String,
     /// Tables and shapes that hold what is being read.
     depth: usize,
+    /// In the drawing of a diagram, which could hold itself.
+    in_diagram: bool,
     /// From the text of the page to the cell being read.
     cell_left: f64,
     /// Elements at a fixed place, found inside them.
@@ -140,6 +142,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
         page: Page::default(),
         lang: String::new(),
         depth: 0,
+        in_diagram: false,
         cell_left: 0.0,
         fixed: Vec::new(),
         notes: HashMap::new(),
@@ -669,7 +672,12 @@ impl Reader<'_> {
         })
     }
 
-    fn sections(&mut self, body: Node, rels: &Rels, even_pages: bool) -> Vec<Section> {
+    fn sections<'a, 'b: 'a>(
+        &mut self,
+        body: Node<'a, 'b>,
+        rels: &Rels,
+        even_pages: bool,
+    ) -> Vec<Section> {
         let properties: Vec<Node> = body
             .descendants()
             .filter(|n| {
@@ -740,11 +748,29 @@ impl Reader<'_> {
 
         self.in_body = true;
         let mut index = 0;
-        let ends: HashSet<NodeId> = properties.iter().map(Node::id).collect();
+        // Section ends inside each element.
+        let mut ends: HashMap<NodeId, usize> = HashMap::new();
+        for node in &properties {
+            for parent in node.ancestors().skip(1).take_while(|a| *a != body) {
+                *ends.entry(parent.id()).or_default() += 1;
+            }
+        }
         self.page = sections[0].page.clone();
         let mut waiting = Vec::new();
-        let elements: Vec<Node> = body.children().filter(Node::is_element).collect();
-        for element in elements {
+        let elements = |parent: Node<'a, 'b>| parent.children().rev().filter(Node::is_element);
+        let mut left: Vec<Node> = elements(body).collect();
+        while let Some(element) = left.pop() {
+            let ends = ends.get(&element.id()).copied().unwrap_or(0);
+            let holder = match element.tag_name().name() {
+                "sdt" => child(element, "sdtContent"),
+                "ins" | "moveTo" | "customXml" | "smartTag" => Some(element),
+                _ => None,
+            };
+            // One element can hold several sections.
+            if let Some(holder) = holder.filter(|_| ends > 1) {
+                left.extend(elements(holder));
+                continue;
+            }
             let blocks = self.block(element, rels);
             let mut fixed = std::mem::take(&mut self.fixed);
             let page_notes = std::mem::take(&mut self.page_notes);
@@ -758,10 +784,7 @@ impl Reader<'_> {
             }
             to.append(&mut fixed);
             waiting.extend(page_notes);
-            let ends = element
-                .descendants()
-                .any(|n| n.parent() != Some(body) && ends.contains(&n.id()));
-            if ends && index + 1 < sections.len() {
+            if ends > 0 && index + 1 < sections.len() {
                 sections[index].blocks.append(&mut waiting);
                 let next = properties[index + 1];
                 let kind = child(next, "type").and_then(|n| attr(n, "val"));
@@ -821,6 +844,10 @@ impl Reader<'_> {
     /// Content of a table cell, a shape or a note. What is at a fixed place of the
     /// page is kept apart.
     fn nested(&mut self, parent: Node, rels: &Rels) -> Vec<Block> {
+        if self.depth == MAX_NESTED {
+            self.images.too_nested();
+            return Vec::new();
+        }
         self.depth += 1;
         let (fixed, inside) = (self.blocks(parent, rels).into_iter())
             .partition(|block| matches!(block, Block::Placed(_)));
@@ -1122,7 +1149,9 @@ impl Reader<'_> {
             }
             "dayShort" | "dayLong" | "monthShort" | "monthLong" | "yearShort" | "yearLong" => {
                 let field = Run::Field("date".to_string(), style.clone());
-                if !out.line.par.runs.contains(&field) {
+                // The parts of a date are close to each other.
+                let mut last = out.line.par.runs.iter().rev().take(10);
+                if !last.any(|run| *run == field) {
                     out.line.par.runs.push(field);
                 }
             }
@@ -1214,8 +1243,13 @@ impl Reader<'_> {
             Some("right") => (width, Align::Right),
             _ => return,
         };
-        let before = par.runs.iter().filter(|r| **r == Run::Tab).count();
         let stops = &mut par.style.tabs;
+        // After too many of them, the next ones are usual tabs.
+        if stops.len() > MAX_TABS {
+            return;
+        }
+        let tabs = par.runs.iter().filter(|r| **r == Run::Tab);
+        let before = tabs.take(MAX_TABS).count();
         stops.sort_by(|a, b| a.0.total_cmp(&b.0));
         stops.truncate(before);
         stops.retain(|(at, _)| *at < stop.0 - 20.0);
@@ -1925,6 +1959,7 @@ fn table_borders(node: Option<Node>) -> [Stroke; 6] {
 fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Option<Vec<(String, Vec<u8>)>> {
     let doc = package.parse(xml).ok()?;
     let mut fonts = Vec::new();
+    let mut files = HashSet::new();
     for font in doc.descendants().filter(|n| n.has_tag_name_local("font")) {
         let name = attr(font, "name").and_then(slug).unwrap_or_default();
         for kind in ["Regular", "Bold", "Italic", "BoldItalic"] {
@@ -1950,7 +1985,13 @@ fn embedded_fonts(package: &mut Package, xml: &str, rels: &Rels) -> Option<Vec<(
             for (i, byte) in data.iter_mut().take(32).enumerate() {
                 *byte ^= key[i % 16];
             }
-            fonts.push((format!("fonts/{name}-{}.ttf", kind.to_lowercase()), data));
+            let kind = kind.to_lowercase();
+            let mut file = format!("fonts/{name}-{kind}.ttf");
+            if !files.insert(file.clone()) {
+                file = format!("fonts/{name}-{kind}-{}.ttf", fonts.len() + 1);
+                files.insert(file.clone());
+            }
+            fonts.push((file, data));
         }
     }
     Some(fonts)

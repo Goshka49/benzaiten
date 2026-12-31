@@ -81,6 +81,8 @@ Some images are not shown, with a warning, because they would take too much memo
 or time:
 
 - those of more than 268 million pixels (16,384 × 16,384);
+- nearly empty photos of a few kilobytes that would take more than 4 GB together;
+- a file of more than 1 GB;
 - a compressed SVG (`.svgz`) that holds more than 50 MB;
 - an SVG with many hundreds of thousands of elements, once those that it repeats are
   counted, with more than 150 elements inside each other, or with very large filters;
@@ -104,6 +106,9 @@ Very large tables are shown in another way, with a warning:
   about 45 in landscape on A4;
 - a table shows up to 60,000 cells, such as 20 columns and 3,000 rows. The PDF also tells
   how many rows are left out.
+
+A table that continues on another page shows its header again there, unless the header
+holds a footnote, or a citation shown as one.
 
 In the text and in code, a word that is longer than a line, such as a hash or a token,
 goes on the next line. Nothing is added there: it can be copied from the PDF as it is.

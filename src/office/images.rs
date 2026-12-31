@@ -12,7 +12,7 @@ use super::metafile;
 use super::model::Table;
 use super::package::{
     Package, MAX_COLUMNS, MAX_DRAWINGS, MAX_DRAWING_TIME, MAX_DRAWN, MAX_IMAGE, MAX_IMAGES,
-    MAX_NAME, MAX_PIXELS,
+    MAX_NAME, MAX_NESTED, MAX_NOTES, MAX_PIXELS,
 };
 use super::xml::clean;
 use crate::check;
@@ -42,7 +42,21 @@ impl Images {
     pub(super) fn check_table(&mut self, table: &mut Table) {
         let warning =
             format!("a table has more than {MAX_COLUMNS} columns: the last ones are left out");
-        if table.limit_columns() && !self.warnings.contains(&warning) {
+        if table.limit_columns() {
+            self.warn(warning);
+        }
+    }
+
+    /// Tells that a table or a shape is inside too many others.
+    pub(super) fn too_nested(&mut self) {
+        self.warn(format!(
+            "tables and shapes inside each other: only {MAX_NESTED} levels are kept"
+        ));
+    }
+
+    /// Tells something to the user, once.
+    fn warn(&mut self, warning: String) {
+        if self.warnings.len() < MAX_NOTES && !self.warnings.contains(&warning) {
             self.warnings.push(warning);
         }
     }
@@ -67,7 +81,7 @@ impl Images {
                 name
             })
         } else if !["png", "jpg", "jpeg", "gif", "svg", "webp"].contains(&ext.as_str()) {
-            self.warnings.push(format!(
+            self.warn(format!(
                 "image skipped, {} format is not supported: save it as PNG or SVG in the model",
                 clean(&ext).to_uppercase()
             ));
@@ -78,12 +92,11 @@ impl Images {
                 self.files.push((name.clone(), data));
                 Some(name)
             } else {
-                self.warnings.push(unreadable(&ext));
+                self.warn(unreadable(&ext));
                 None
             }
         } else {
-            self.warnings
-                .push("a linked image is not in the file".to_string());
+            self.warn("a linked image is not in the file".to_string());
             None
         };
         self.names.insert(path.to_string(), name.clone());
@@ -139,7 +152,7 @@ impl Images {
         self.drawings += 1;
         if self.drawings > MAX_DRAWINGS {
             if self.drawings == MAX_DRAWINGS + 1 {
-                self.warnings.push(format!(
+                self.warn(format!(
                     "the model has more than {MAX_DRAWINGS} EMF or WMF images: the others are \
                      skipped"
                 ));
@@ -152,12 +165,12 @@ impl Images {
         self.drawn += svg.as_ref().map_or(0, Vec::len);
         if self.spent > MAX_DRAWING_TIME || self.drawn > MAX_DRAWN {
             self.drawings = MAX_DRAWINGS + 1;
-            self.warnings.push(
+            self.warn(
                 "the EMF and WMF images of the model are too large: the others are skipped"
                     .to_string(),
             );
         } else if svg.is_none() {
-            self.warnings.push(unreadable(ext));
+            self.warn(unreadable(ext));
         }
         svg
     }

@@ -1,6 +1,7 @@
 //! Tables.
 
 use super::*;
+use crate::bibliography::Look;
 
 impl<'e> TypstWriter<'_, 'e> {
     /// Table to Typst table. Consumes up to its end.
@@ -56,7 +57,12 @@ impl<'e> TypstWriter<'_, 'e> {
                 }
                 Some(Event::Start(_)) => {
                     let caption = self.apart(|w| w.blocks(it));
-                    self.table_caption = Some(caption);
+                    // After the one of a `Table: ...` paragraph, or of the same table.
+                    self.table_caption = Some(match self.table_caption.take() {
+                        Some(first) if caption.is_empty() => first,
+                        Some(first) if !first.is_empty() => format!("{first} \\\n{caption}"),
+                        _ => caption,
+                    });
                 }
                 Some(Event::End) if depth > 0 => depth -= 1,
                 Some(Event::End) | None => break,
@@ -71,7 +77,7 @@ impl<'e> TypstWriter<'_, 'e> {
         self.line = line;
         let caption = self.table_caption.take();
         let left_out = limit_cells(&mut rows);
-        let grid = match Grid::new(rows) {
+        let mut grid = match Grid::new(rows) {
             Ok(grid) => grid,
             // Not a real table: one block for each cell.
             Err(cells) => {
@@ -105,6 +111,14 @@ impl<'e> TypstWriter<'_, 'e> {
             self.rows_left_out(left_out);
             return;
         }
+        // Typst adds pages without end when a tall header with a footnote is repeated.
+        let look = self.opts.bibliography.look();
+        let has_note = |cell: &Cell| {
+            cell.markup.contains("#footnote[")
+                || look == Look::Note && cell.markup.contains("#cite(")
+        };
+        let mut header = grid.rows.iter().take(grid.header);
+        grid.repeats = !header.any(|row| row.cells.iter().any(has_note));
         let table = grid.table_call(alignments);
         // Without a caption, a table in a cell is laid out by Typst alone, like
         // one with merged cells.
@@ -241,6 +255,8 @@ pub(super) struct Grid {
     pub(super) columns: usize,
     /// Some cells take several rows or columns.
     pub(super) merged: bool,
+    /// The header is written again on each page.
+    pub(super) repeats: bool,
 }
 
 impl Grid {
@@ -342,6 +358,7 @@ impl Grid {
             header,
             columns,
             merged,
+            repeats: true,
         })
     }
 
@@ -451,7 +468,11 @@ impl Grid {
         for (y, mark, cells) in rows {
             let cells = cells.join(", ");
             let first = if y == 0 && self.header > 0 {
-                "table.header("
+                if self.repeats {
+                    "table.header("
+                } else {
+                    "table.header(repeat: false, "
+                }
             } else {
                 ""
             };

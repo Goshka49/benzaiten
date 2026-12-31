@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::{anyhow, Result};
+use typst::comemo::Track;
 use typst::diag::{FileError, FileResult, PackageError, SourceDiagnostic, Warned};
 use typst::foundations::{Bytes, Datetime, Duration as TypstDuration};
 use typst::syntax::{DiagSpan, FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook, FontInfo};
 use typst::utils::LazyHash;
+use typst::visualize::SvgImage;
 use typst::{compile, Library, LibraryExt, World, WorldExt};
 use typst_kit::fonts::{embedded, scan, system, FontSource, FontStore};
 pub use typst_layout::PagedDocument;
@@ -26,7 +28,8 @@ use crate::document::Document;
 use crate::source::{self, Use};
 use crate::standards::{self, Standards};
 use crate::template::{embedded_fonts, Template};
-use crate::{pdf_image, remote, watch};
+use crate::watch::{self, Stamps};
+use crate::{pdf_image, remote};
 
 /// Fonts of the program and of the system. They are the same for all the
 /// documents, and searching the system takes time: this is done once.
@@ -72,6 +75,9 @@ struct MdWorld {
     library: LazyHash<Library>,
     /// Files of the disk that were read.
     used: Mutex<BTreeSet<PathBuf>>,
+    /// The same with those that are missing, as they were before. Typst reads some of
+    /// them in other threads.
+    looked: Mutex<Stamps>,
 }
 
 impl MdWorld {
@@ -91,7 +97,13 @@ impl MdWorld {
             fonts,
             library: LazyHash::new(Library::default()),
             used: Mutex::default(),
+            looked: Mutex::default(),
         }
+    }
+
+    fn look(&self, path: &Path) {
+        let mut looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
+        watch::look(path, &mut looked);
     }
 
     /// Identifier of the main source file.
@@ -137,7 +149,7 @@ impl MdWorld {
             Err(refusal) => match self.access.resolve(Path::new(raw)) {
                 Ok(path) => path,
                 Err(_) if refusal == Refusal::Missing => {
-                    watch::note(&asked);
+                    self.look(&asked);
                     return Err(FileError::NotFound(asked));
                 }
                 Err(_) => {
@@ -147,7 +159,7 @@ impl MdWorld {
                 }
             },
         };
-        watch::note(&path);
+        self.look(&path);
         match disk::read(&path) {
             Ok(data) => {
                 let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
@@ -188,7 +200,7 @@ impl World for MdWorld {
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
         let path = id.get().vpath().get_with_slash();
-        if let Some(attached) = path.strip_prefix(attachments::ROOT) {
+        if let Some(attached) = path.strip_prefix(attachments::root()) {
             let path = VirtualPath::new(attached).map_err(|_| FileError::AccessDenied)?;
             return self.read(RootedPath::new(VirtualRoot::Project, path).intern());
         }
@@ -208,6 +220,58 @@ impl World for MdWorld {
     fn today(&self, _offset: Option<TypstDuration>) -> Option<Datetime> {
         None
     }
+}
+
+/// World of an image that is measured outside of its document: the fonts are there,
+/// and any image that it links to is a large one.
+struct ImageWorld(LazyHash<Library>);
+
+impl World for ImageWorld {
+    fn library(&self) -> &LazyHash<Library> {
+        &self.0
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        shared_fonts().book()
+    }
+
+    fn main(&self) -> FileId {
+        MdWorld::main_id()
+    }
+
+    fn source(&self, _: FileId) -> FileResult<Source> {
+        Err(FileError::AccessDenied)
+    }
+
+    fn file(&self, _: FileId) -> FileResult<Bytes> {
+        /// Start of a PNG image of 5000 by 5000 pixels: the rest is not read.
+        const LARGE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x13\x88\0\0\x13\x88";
+        Ok(Bytes::new(LARGE))
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        shared_fonts().font(index)
+    }
+
+    fn today(&self, _: Option<TypstDuration>) -> Option<Datetime> {
+        None
+    }
+}
+
+/// SVG image with the shapes of its texts and the place of the images that it links to,
+/// about as in a document. `SvgImage::new` leaves out both.
+pub(crate) fn whole_svg(data: Bytes) -> Option<SvgImage> {
+    /// The fonts of the document are not known. This one is in the program, and wide.
+    const FONT: &str = "DejaVu Sans Mono";
+    /// Deep enough for a link to a folder above.
+    static PLACE: OnceLock<FileId> = OnceLock::new();
+    let place = PLACE.get_or_init(|| {
+        let path = VirtualPath::new("a/".repeat(2048) + "a.svg").expect("valid path");
+        RootedPath::new(VirtualRoot::Project, path).intern()
+    });
+    let world = ImageWorld(LazyHash::new(Library::default()));
+    let world: &dyn World = &world;
+    SvgImage::with_fonts_images(data, world.track(), &[FONT], Some(*place)).ok()
 }
 
 /// 1-based line and column of a byte offset.
@@ -331,6 +395,9 @@ impl Compiler {
     /// Laid out document, and the warnings of Typst.
     pub fn compile(&self) -> (Result<PagedDocument>, Vec<String>) {
         let Warned { output, warnings } = compile::<PagedDocument>(&self.world);
+        let mut looked = self.world.looked.lock().unwrap_or_else(|e| e.into_inner());
+        watch::note_all(std::mem::take(&mut looked));
+        drop(looked);
         let mut unknown_fonts = HashSet::new();
         let mut messages = Vec::new();
         for warning in &warnings {
