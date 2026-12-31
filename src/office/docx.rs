@@ -672,7 +672,12 @@ impl Reader<'_> {
         })
     }
 
-    fn sections(&mut self, body: Node, rels: &Rels, even_pages: bool) -> Vec<Section> {
+    fn sections<'a, 'b: 'a>(
+        &mut self,
+        body: Node<'a, 'b>,
+        rels: &Rels,
+        even_pages: bool,
+    ) -> Vec<Section> {
         let properties: Vec<Node> = body
             .descendants()
             .filter(|n| {
@@ -743,11 +748,29 @@ impl Reader<'_> {
 
         self.in_body = true;
         let mut index = 0;
-        let ends: HashSet<NodeId> = properties.iter().map(Node::id).collect();
+        // Section ends inside each element.
+        let mut ends: HashMap<NodeId, usize> = HashMap::new();
+        for node in &properties {
+            for parent in node.ancestors().skip(1).take_while(|a| *a != body) {
+                *ends.entry(parent.id()).or_default() += 1;
+            }
+        }
         self.page = sections[0].page.clone();
         let mut waiting = Vec::new();
-        let elements: Vec<Node> = body.children().filter(Node::is_element).collect();
-        for element in elements {
+        let elements = |parent: Node<'a, 'b>| parent.children().rev().filter(Node::is_element);
+        let mut left: Vec<Node> = elements(body).collect();
+        while let Some(element) = left.pop() {
+            let ends = ends.get(&element.id()).copied().unwrap_or(0);
+            let holder = match element.tag_name().name() {
+                "sdt" => child(element, "sdtContent"),
+                "ins" | "moveTo" | "customXml" | "smartTag" => Some(element),
+                _ => None,
+            };
+            // One element can hold several sections.
+            if let Some(holder) = holder.filter(|_| ends > 1) {
+                left.extend(elements(holder));
+                continue;
+            }
             let blocks = self.block(element, rels);
             let mut fixed = std::mem::take(&mut self.fixed);
             let page_notes = std::mem::take(&mut self.page_notes);
@@ -761,10 +784,7 @@ impl Reader<'_> {
             }
             to.append(&mut fixed);
             waiting.extend(page_notes);
-            let ends = element
-                .descendants()
-                .any(|n| n.parent() != Some(body) && ends.contains(&n.id()));
-            if ends && index + 1 < sections.len() {
+            if ends > 0 && index + 1 < sections.len() {
                 sections[index].blocks.append(&mut waiting);
                 let next = properties[index + 1];
                 let kind = child(next, "type").and_then(|n| attr(n, "val"));
