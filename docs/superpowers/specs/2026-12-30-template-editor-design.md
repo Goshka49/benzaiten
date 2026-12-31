@@ -96,8 +96,8 @@ and `margins`, an object of the same form.
 In `settings`, a number, a date or a length is a text (`"1.15"`), as the engine reads it;
 `true`, `false`, `null`, lists and groups are themselves.
 
-Event `closing`: the user closes the window and something is not saved. The interface asks,
-then calls `quit()` or does nothing.
+Event `closing`: the user closes the window while a template is open. The interface sends
+what was just typed, asks if something is not saved, then calls `quit()` or does nothing.
 
 The preview is the one of the first screen (`preview`, `cancel`, `close_document`), with
 `template: state.folder`. The engine watches the working copy: a change needs no new
