@@ -599,9 +599,14 @@ impl TreeReader<'_> {
                     return None;
                 }
                 let header_end = start + header.find(char::is_whitespace).unwrap_or(header.len());
-                let end = lines_end(self.text, header_end, col);
-                // Without lines, the place is the one of the header.
-                let end = if place == start { header_end } else { end };
+                // With `+`, the empty lines at the end count.
+                let keeps = self.text[start..header_end].contains('+');
+                // Without lines, the place is not the one of a line of this text.
+                let end = if place == start || text.trim().is_empty() {
+                    header_end
+                } else {
+                    lines_end(self.text, header_end, col, keeps)
+                };
                 (start..end, Shape::Lines { header_end })
             }
         };
@@ -657,8 +662,9 @@ fn quoted_len(text: &str) -> Option<usize> {
     None
 }
 
-/// End of the lines at least at this column, after the line of `place`.
-fn lines_end(text: &str, place: usize, col: usize) -> usize {
+/// End of the lines at least at this column, after the line of `place`. `keeps` is
+/// for the empty lines at their end.
+fn lines_end(text: &str, place: usize, col: usize, keeps: bool) -> usize {
     let mut end = place;
     let mut start = next_line(text, place);
     while start < text.len() {
@@ -667,7 +673,7 @@ fn lines_end(text: &str, place: usize, col: usize) -> usize {
         if !is_blank && indent_of(line) < col {
             break;
         }
-        if !is_blank {
+        if !is_blank || keeps {
             end = start + line.len();
         }
         start = next_line(text, start);
@@ -1192,6 +1198,25 @@ mod tests {
             assert_eq!(put(before, path, "z"), after, "{before}");
         }
         assert_eq!(remove("p:\n- { x: 1 }\nq: 2 # f\n", "p"), "q: 2 # f\n");
+    }
+
+    #[test]
+    fn a_text_without_lines_or_with_empty_ones_keeps_the_comments() {
+        for (before, path, after) in [
+            ("p: |\nq: 2 # c\n", "p", "p: z\nq: 2 # c\n"),
+            (
+                "a: 1 # c\np: |+\n  x\n\n",
+                "b",
+                "a: 1 # c\np: |+\n  x\n\nb: z\n",
+            ),
+            (
+                "a: 1 # c\np: |+\n  x\n\nq: 2\n",
+                "p",
+                "a: 1 # c\np: z\nq: 2\n",
+            ),
+        ] {
+            assert_eq!(put(before, path, "z"), after, "{before}");
+        }
     }
 
     #[test]
