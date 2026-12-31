@@ -56,7 +56,12 @@ impl<'e> TypstWriter<'_, 'e> {
                 }
                 Some(Event::Start(_)) => {
                     let caption = self.apart(|w| w.blocks(it));
-                    self.table_caption = Some(caption);
+                    // After the one of a `Table: ...` paragraph, or of the same table.
+                    self.table_caption = Some(match self.table_caption.take() {
+                        Some(first) if caption.is_empty() => first,
+                        Some(first) if !first.is_empty() => format!("{first} \\\n{caption}"),
+                        _ => caption,
+                    });
                 }
                 Some(Event::End) if depth > 0 => depth -= 1,
                 Some(Event::End) | None => break,

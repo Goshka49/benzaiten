@@ -325,6 +325,25 @@ fn tables() {
         "{merged}"
     );
     assert!(merged.contains("caption: [C]"), "{merged}");
+    // Each caption is shown.
+    for (md, caption) in [
+        (
+            "Table: A\n\n<table><caption>B</caption><tr><td>c</table>",
+            "A \\\nB",
+        ),
+        (
+            "Table: A\n\n<table><caption></caption><tr><td>c</table>",
+            "A",
+        ),
+        (
+            "<table><caption>A</caption><caption>B</caption><tr><td>c</table>",
+            "A \\\nB",
+        ),
+    ] {
+        let out = body(md);
+        assert!(out.contains(&format!("caption: [{caption}]")), "{out}");
+        text(md);
+    }
     // Rows of any length, and spans that make no sense.
     for md in [
         "<table><tr><td>a<tr><td>b<td>c</table>",
