@@ -151,6 +151,68 @@ fn the_filter_of_a_linked_image_is_measured() {
     );
 }
 
+/// The library stops the program when the place of a part does not fit in its numbers.
+#[test]
+fn a_filter_does_not_reach_too_far() {
+    let filtered = |filter: &str| svg(&format!("{filter}<g filter='url(#f)'>{RECT}</g>"));
+    for (i, step) in [
+        "<feFlood width='1e10' height='1'/>",
+        "<feOffset dx='1e10'/>",
+        "<feDropShadow dx='1' dy='1e10' stdDeviation='1'/>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let content = filtered(&format!("<filter id='f'>{step}</filter>"));
+        left_out(&format!("{i}.svg"), content.as_bytes(), TOO_LARGE);
+    }
+    // Also a filter in the content of another one.
+    let content = format!(
+        "<filter id='f'><feOffset/></filter>\
+         <filter id='g' filterUnits='userSpaceOnUse' x='1e10' width='9000' height='9'>\
+         <feFlood/></filter>\
+         <g filter='url(#f)'>{RECT}<g filter='url(#g)'>{RECT}</g></g>"
+    );
+    left_out("in.svg", svg(&content).as_bytes(), TOO_LARGE);
+    // Ordinary, far from the origin, as in maps.
+    let content = "<filter id='f'><feDropShadow dx='1' dy='1' stdDeviation='1'/></filter>\
+         <g transform='translate(-500000 -4000000)'><g filter='url(#f)'>\
+         <rect x='500009' y='4000009' width='9' height='9'/></g></g>";
+    shown("map.svg", svg(content).as_bytes());
+}
+
+/// These steps need images of the same size: the library stops the program when the
+/// one of the drawing has another size than the filter.
+#[test]
+fn the_sizes_in_a_filter_are_the_same() {
+    let light = "<feDistantLight azimuth='45' elevation='45'/>";
+    for (i, step) in [
+        format!("<feDiffuseLighting>{light}</feDiffuseLighting>"),
+        format!("<feSpecularLighting>{light}</feSpecularLighting>"),
+        "<feComposite in2='SourceAlpha' operator='arithmetic' k2='1'/>".to_string(),
+        "<feDisplacementMap in2='SourceGraphic' scale='9'/>".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let filters = format!(
+            "<filter id='f'>{step}</filter>\
+             <filter id='small' x='0' y='0' width='.5' height='.5'><feOffset/></filter>"
+        );
+        // Two filters with their own areas.
+        let content = format!("{filters}<g filter='url(#small) url(#f)'>{RECT}</g>");
+        left_out(&format!("two{i}.svg"), svg(&content).as_bytes(), UNREADABLE);
+        // In a group that is cut.
+        let content = format!(
+            "{filters}<g filter='url(#small)'>{RECT}<g filter='url(#f)'>\
+             <rect width='90' height='90'/></g></g>"
+        );
+        left_out(&format!("in{i}.svg"), svg(&content).as_bytes(), UNREADABLE);
+        let content = format!("{filters}<g filter='url(#f) url(#f)'>{RECT}</g>");
+        shown(&format!("same{i}.svg"), svg(&content).as_bytes());
+    }
+}
+
 /// Black PNG image with one bit for each pixel: a small file for its size.
 fn plain_png(side: u32) -> Vec<u8> {
     let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
