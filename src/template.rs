@@ -396,6 +396,12 @@ pub fn duplicate(name: &str, from: &str) -> Result<()> {
     let source = template
         .dir()
         .context("a built-in template cannot be copied")?;
+    // Another program can have made it since: what it holds is not removed.
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create {}", parent.display()))?;
+    }
+    std::fs::create_dir(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
     draft::copy(source, &dir, template.access.as_ref()).inspect_err(|_| {
         // Half of a template is of no use. The folder is new.
         let _ = std::fs::remove_dir_all(&dir);
