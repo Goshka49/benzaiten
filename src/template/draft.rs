@@ -8,7 +8,7 @@ use anyhow::{bail, ensure, Context, Result};
 use tempfile::TempDir;
 
 use super::{Template, FONTS, FONT_FILES, SETTINGS};
-use crate::access::Access;
+use crate::access::{Access, Refusal};
 use crate::meta::{self, Metadata, Value};
 use crate::{compile, disk, output, pages, settings, yaml_edit};
 
@@ -28,6 +28,8 @@ pub struct Draft {
     name: String,
     stored: bool,
     source: PathBuf,
+    /// What the template can read: a link that leads elsewhere is not followed.
+    access: Option<Access>,
     /// Working copy, in a folder of its own that only the user can read.
     folder: PathBuf,
     _root: TempDir,
@@ -69,6 +71,7 @@ impl Draft {
             name,
             stored: template.is_stored(),
             source: dir.to_path_buf(),
+            access: template.access.clone(),
             folder,
             _root: root,
             changed: BTreeMap::new(),
@@ -186,6 +189,8 @@ impl Draft {
             };
             let name = format!("{folder}{stem}{number}.{extension}");
             match read(&self.folder.join(&name)) {
+                // A link that was left out of the copy has this name.
+                Ok(None) if self.source.join(&name).is_symlink() => None,
                 Ok(None) => Some((name, true)),
                 Ok(Some(old)) if old == data => Some((name, false)),
                 _ => None,
@@ -211,14 +216,27 @@ impl Draft {
         Ok(())
     }
 
+    /// Place of a file in the folder of the user. What a link of this folder shows
+    /// outside is not a part of the template: it is never written.
+    fn place(&self, name: &str) -> Result<PathBuf> {
+        let path = self.source.join(name);
+        if let Some(access) = &self.access {
+            ensure!(
+                access.resolve(&path) != Err(Refusal::Outside),
+                "{} leads out of the template: it is not changed",
+                path.display()
+            );
+        }
+        Ok(path)
+    }
+
     /// Files that another program has changed since they were opened, and that `save`
     /// would replace.
     pub fn conflicts(&self) -> Vec<String> {
         let conflict = |(name, old): &(&String, &Option<Vec<u8>>)| {
             // One that cannot be read is told when it is written.
-            read(&self.source.join(name)).is_ok_and(|now| {
-                now != **old && now != read(&self.folder.join(name)).ok().flatten()
-            })
+            let now = self.place(name).and_then(|path| read(&path));
+            now.is_ok_and(|now| now != **old && now != read(&self.folder.join(name)).ok().flatten())
         };
         let found = self.changed.iter().filter(conflict);
         found.map(|(name, _)| name.clone()).collect()
@@ -229,6 +247,8 @@ impl Draft {
         self.settings()
             .with_context(|| format!("{SETTINGS} has an error"))?;
         let mut names: Vec<String> = self.changed.keys().cloned().collect();
+        let places = names.iter().map(|name| self.place(name));
+        places.collect::<Result<Vec<_>>>()?;
         // Last, once the files that it names are there.
         names.sort_by_key(|name| name == SETTINGS);
         for name in names {
@@ -487,6 +507,51 @@ mod tests {
         std::fs::remove_file(folder.join("again")).unwrap();
         let draft = Draft::open(folder.to_str().unwrap()).unwrap();
         assert!(draft.images().is_empty());
+    }
+
+    /// What the working copy leaves out must not come back when it is saved.
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link_that_leads_elsewhere() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("house");
+        store(&folder.join(SETTINGS), b"font: A\n").unwrap();
+        std::fs::create_dir(dir.path().join("other")).unwrap();
+        // Links to nothing, to a folder and to a file.
+        symlink("../new.md", folder.join("cover.md")).unwrap();
+        symlink("../other", folder.join("fonts")).unwrap();
+        std::fs::write(dir.path().join("secret.png"), "x").unwrap();
+        symlink("../secret.png", folder.join("logo.png")).unwrap();
+        let open = || Draft::open(folder.to_str().unwrap()).unwrap();
+
+        let mut draft = open();
+        draft.set(&["font"], Some(&text("B"))).unwrap();
+        draft.set_text("cover.md", "# A").unwrap();
+        let err = format!("{:#}", draft.save().unwrap_err());
+        assert!(err.contains("cover.md leads out of the template"), "{err}");
+        assert!(!dir.path().join("new.md").exists());
+        // All or nothing.
+        let settings = std::fs::read_to_string(folder.join(SETTINGS)).unwrap();
+        assert_eq!((settings.as_str(), draft.is_changed()), ("font: A\n", true));
+
+        let mut draft = open();
+        let font = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("templates/report/fonts/IBMPlexSans-Regular.ttf");
+        draft.add(&font, Asset::Font).unwrap();
+        assert!(draft.save().is_err());
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("other")).unwrap().count(),
+            0
+        );
+
+        let mut draft = open();
+        let logo = dir.path().join("logo.png");
+        std::fs::write(&logo, "new").unwrap();
+        assert_eq!(draft.add(&logo, Asset::Image).unwrap(), "logo-2.png");
+        draft.save().unwrap();
+        assert_eq!(std::fs::read(dir.path().join("secret.png")).unwrap(), b"x");
+        assert_eq!(std::fs::read(folder.join("logo-2.png")).unwrap(), b"new");
     }
 
     #[test]
