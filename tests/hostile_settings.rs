@@ -219,6 +219,21 @@ fn a_page_that_names_a_pipe_does_not_wait() {
 }
 
 #[test]
+fn thousands_of_choices_do_not_take_minutes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = String::new();
+    let mut choices = String::from("choices:\n");
+    for i in 0..10_000 {
+        settings.push_str(&format!("q{i}: a\n"));
+        choices.push_str(&format!("  q{i}: {{ a: {{ z{i}: x }} }}\n"));
+    }
+    let document = format!("---\n{settings}{choices}---\n# T\n");
+    std::fs::write(dir.path().join("doc.md"), document).unwrap();
+    let out = convert_in_time(dir.path());
+    assert!(out.status.success(), "{:?}", out.status);
+}
+
+#[test]
 fn many_groups_inside_each_other_do_not_crash() {
     let dir = tempfile::tempdir().unwrap();
     for settings in [

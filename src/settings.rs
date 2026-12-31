@@ -935,7 +935,7 @@ fn unit(text: &str) -> Option<&str> {
 /// What the document and its template do with the keys.
 struct Uses {
     /// Fields `$name$` of the texts, and texts in one word.
-    names: Vec<String>,
+    names: BTreeSet<String>,
     /// Names of the choices: a document can misspell them too.
     choices: Vec<String>,
     /// Code of the template, if it has its own.
@@ -967,7 +967,7 @@ impl Uses {
             )
         };
         let mut uses = Self {
-            names: Vec::new(),
+            names: BTreeSet::new(),
             choices: Vec::new(),
             code: code.map(str::to_string),
             files: String::new(),
@@ -1014,7 +1014,7 @@ impl Uses {
         match value {
             Value::Text(text) => {
                 if !text.contains(char::is_whitespace) {
-                    self.names.push(text.clone());
+                    self.names.insert(text.clone());
                 }
                 self.add_fields(text);
             }
@@ -1037,7 +1037,7 @@ impl Uses {
     fn knows(&self, key: &str) -> bool {
         let is = |name: &String| name == key;
         pages::COMPUTED.contains(&key)
-            || self.names.iter().any(is)
+            || self.names.contains(key)
             || self.choices.iter().any(is)
             || self.in_code(key)
     }
@@ -1053,13 +1053,14 @@ impl Uses {
         let others = BUILT_IN.iter().map(|(name, _)| *name);
         let known = common
             .chain(others.filter(|name| is_read(name)))
-            .chain(self.choices.iter().map(String::as_str));
+            // A template has a few of them. A file with thousands would take minutes.
+            .chain(self.choices.iter().take(100).map(String::as_str));
         closest(key, known)
     }
 
     /// What to do instead of using this key, when it has no effect.
     fn unused(&self, key: &str) -> Option<String> {
-        let used = self.names.iter().any(|name| name == key) || self.in_code(key);
+        let used = self.names.contains(key) || self.in_code(key);
         (self.unused.contains(&key) && !used).then(|| self.advice.to_string())
     }
 }
@@ -1136,7 +1137,10 @@ fn closest<'a>(key: &str, known: impl Iterator<Item = &'a str>) -> Option<String
         return None;
     }
     let simple = key.to_lowercase().replace(['_', ' '], "-");
+    let length = simple.chars().count();
     known
+        // Two letters at most are added or removed.
+        .filter(|name| name.chars().count().abs_diff(length) <= 2)
         .map(|name| (distance(&simple, name), name))
         .filter(|(distance, name)| {
             let limit = match name.len() {
