@@ -97,7 +97,8 @@ struct State {
     engine: Option<Engine>,
 }
 
-type Answer = Result<Vec<u8>>;
+/// Data, and the last version that the engine told before it.
+type Answer = Result<(u64, Vec<u8>)>;
 
 /// A process of the engine. It is stopped when this is dropped, and those that wait
 /// for its answers are told so.
@@ -179,8 +180,9 @@ impl Worker {
         }
     }
 
-    /// Writes the PDF of the last conversion asked for, once it is done.
-    pub fn export(&self, path: &Path) -> Result<()> {
+    /// Writes the PDF of the last conversion asked for, once it is done. Gives its
+    /// version.
+    pub fn export(&self, path: &Path) -> Result<u64> {
         let answer = {
             let mut state = lock(&self.desk.state);
             let call = state.call();
@@ -198,8 +200,9 @@ impl Worker {
             answer
         };
         // Written here: the end of the engine does not leave half of a file.
-        output::replace(path, &wait(&answer)?)
-            .with_context(|| format!("cannot write {}", path.display()))
+        let (version, pdf) = wait(&answer)?;
+        output::replace(path, &pdf).with_context(|| format!("cannot write {}", path.display()))?;
+        Ok(version)
     }
 
     /// PNG image of a page, `None` if this version is no longer there.
@@ -218,7 +221,7 @@ impl Worker {
             });
             answer
         };
-        wait(&answer).ok()
+        wait(&answer).ok().map(|(_, image)| image)
     }
 
     /// Number that the system gives to the process of the engine, if there is one.
@@ -368,7 +371,9 @@ impl Desk {
                 Report::Answer { call, error } => {
                     let waiting = engine.exports.remove(&call);
                     if let Some(waiting) = waiting.or_else(|| engine.pages.remove(&call)) {
-                        let _ = waiting.send(error.map_or(Ok(data), |error| Err(anyhow!(error))));
+                        let answer =
+                            error.map_or(Ok((*version, data)), |error| Err(anyhow!(error)));
+                        let _ = waiting.send(answer);
                     }
                 }
             }

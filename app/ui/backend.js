@@ -11,6 +11,7 @@ export const pickOutput = () => core.invoke("pick_output");
 export const preview = (request) => core.invoke("preview", { request });
 export const cancel = () => core.invoke("cancel");
 export const closeDocument = () => core.invoke("close_document");
+/** Gives the version of the pages that are in the PDF. */
 export const exportPdf = (path) => core.invoke("export_pdf", { path });
 export const openFile = (path) => core.invoke("open_file", { path });
 export const showFile = (path) => core.invoke("show_file", { path });

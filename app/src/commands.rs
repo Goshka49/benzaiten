@@ -163,11 +163,12 @@ pub fn close_document(worker: State<Worker>, session: State<Session>) {
     worker.close();
 }
 
+/// Gives the version that was written.
 #[tauri::command(async)]
-pub fn export_pdf(path: PathBuf, worker: State<Worker>, session: State<Session>) -> Answer<()> {
-    worker.export(&path).map_err(failure)?;
+pub fn export_pdf(path: PathBuf, worker: State<Worker>, session: State<Session>) -> Answer<u64> {
+    let version = worker.export(&path).map_err(failure)?;
     lock(&session.exported).insert(path);
-    Ok(())
+    Ok(version)
 }
 
 /// Refuses what is not a PDF of this session.

@@ -122,7 +122,7 @@ fn a_document_is_shown_then_exported() {
     assert!(image.starts_with(b"\x89PNG"));
     assert!(bench.worker.page(event.version + 1, 1, 300).is_none());
     let pdf = bench.path("a.pdf");
-    bench.worker.export(&pdf).unwrap();
+    assert_eq!(bench.worker.export(&pdf).unwrap(), event.version);
     assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF-"));
     // Not the source of the document.
     assert!(bench.worker.export(&bench.path("a.md")).is_err());
@@ -156,11 +156,12 @@ fn an_export_waits_for_the_last_choices() {
     bench.worker.preview(request.clone());
     request.template = Some("report".to_string());
     bench.worker.preview(request);
-    bench.worker.export(&bench.path("a.pdf")).unwrap();
+    let version = bench.worker.export(&bench.path("a.pdf")).unwrap();
     let mut event = bench.done();
     while event.id != 2 {
         event = bench.done();
     }
+    assert_eq!(event.version, version);
     // A cover, then the text.
     assert!(matches!(&event.step, Step::Ready { pages, .. } if pages.len() > 1));
     bench.worker.close();

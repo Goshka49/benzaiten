@@ -29,6 +29,8 @@ export function mount(root, context) {
 
   // PDF written last, and whether the document changed since.
   let exported = null;
+  // Version of the last conversion that ended.
+  let converted = 0;
   let exporting = false;
   let usable = false;
   // Whether the last export worked, once it is done.
@@ -260,7 +262,9 @@ export function mount(root, context) {
 
   /** A new version makes the PDF written before an old one. */
   function outdate({ state, version }) {
-    if (state === "working" || !exported || !exported.path || exported.version === version) return;
+    if (state === "working") return;
+    converted = version;
+    if (!exported || !exported.path || exported.version >= version) return;
     exported.old = true;
     showResult();
   }
@@ -287,8 +291,9 @@ export function mount(root, context) {
     try {
       // The last choices have to reach Rust before the export.
       await preview.sent();
-      await backend.exportPdf(path);
-      done = { path, version: preview.version(), old: false };
+      const version = await backend.exportPdf(path);
+      // The document can change before the file is written.
+      done = { path, version, old: version < converted };
     } catch (error) {
       done = { error: t("exportFailed", { error: String(error) }) };
     }
