@@ -1094,7 +1094,7 @@ fn code_of(entry: String, template: &Template, access: &Access) -> String {
             Some(data) => data.ok().map(|data| data.into_owned()),
             None => disk::real_path(&file)
                 .and_then(|path| access.resolve(&path).ok())
-                .and_then(|path| std::fs::read(path).ok()),
+                .and_then(|path| disk::read(&path).ok()),
         };
         let code = String::from_utf8(data.unwrap_or_default()).unwrap_or_default();
         for name in code.split('"').filter(|name| name.ends_with(".typ")) {

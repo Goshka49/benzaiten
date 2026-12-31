@@ -177,6 +177,47 @@ fn a_template_can_have_any_folder_name() {
     }
 }
 
+/// Converts `doc.md`, which must not take minutes.
+fn convert_in_time(dir: &Path) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
+        .args(["doc.md", "-t", "report"])
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("APPDATA", dir.join("roaming"))
+        .env_remove("XDG_CONFIG_HOME")
+        .stderr(std::fs::File::create(dir.join("messages")).unwrap())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("too long");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let mut out = child.wait_with_output().unwrap();
+    out.stderr = std::fs::read(dir.join("messages")).unwrap();
+    out
+}
+
+/// Nothing is written in the pipe: reading it would never end.
+#[cfg(unix)]
+#[test]
+fn a_page_that_names_a_pipe_does_not_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = Command::new("mkfifo")
+        .arg(dir.path().join("pipe.typ"))
+        .status();
+    assert!(pipe.unwrap().success());
+    let page = "#let page(meta) = [See \"pipe.typ\"]\n";
+    std::fs::write(dir.path().join("cover.typ"), page).unwrap();
+    let document = "---\ncover: cover.typ\n---\n# T\n";
+    std::fs::write(dir.path().join("doc.md"), document).unwrap();
+    let out = convert_in_time(dir.path());
+    assert!(out.status.success(), "{out:?}");
+}
+
 #[test]
 fn many_groups_inside_each_other_do_not_crash() {
     let dir = tempfile::tempdir().unwrap();
