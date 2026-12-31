@@ -1066,6 +1066,35 @@ fn parts_that_cannot_be_read_are_named() {
 }
 
 #[test]
+fn notes_are_few_and_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let count = 300;
+    let links: String = (0..count)
+        .map(|i| format!("<Relationship Id=\"h{i}\" Type=\"x/x\" Target=\"h{i}.xml\"/>"))
+        .collect();
+    let headers: String = (0..count)
+        .map(|i| format!("<w:headerReference r:id=\"h{i}\"/>"))
+        .collect();
+    let body = format!("{BODY}<w:sectPr>{headers}</w:sectPr>");
+    let notes = notes_of(dir.path(), &word_with(dir.path(), &body, "", &links, &[]));
+    assert!(notes.lines().count() < 40, "{notes}");
+    std::fs::remove_dir_all(dir.path().join("brand")).unwrap();
+
+    let images: String = (0..count)
+        .map(|i| {
+            format!(
+                "<draw:frame svg:width=\"1cm\"><draw:image xlink:href=\"a{i}.png\"/></draw:frame>\
+                 <draw:frame svg:width=\"1cm\"><draw:image xlink:href=\"a.x{i}\"/></draw:frame>"
+            )
+        })
+        .collect();
+    let model = libre(dir.path(), "", &format!("<text:p>{images}</text:p>"), &[]);
+    let notes = notes_of(dir.path(), &model);
+    assert!(notes.lines().count() < 40, "{notes}");
+    assert_eq!(notes.matches("a linked image is not").count(), 1, "{notes}");
+}
+
+#[test]
 fn parts_in_utf_16_are_read() {
     let header = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\

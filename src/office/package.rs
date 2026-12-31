@@ -37,6 +37,8 @@ pub(super) const MAX_NAME: usize = 1000;
 pub(super) const MAX_TABS: usize = 64;
 /// Colors of a gradient.
 pub(super) const MAX_STOPS: usize = 64;
+/// Notes of one kind about what is left out.
+pub(super) const MAX_NOTES: usize = 30;
 /// Pixels recolored in one file.
 pub(super) const MAX_PIXELS: u64 = 100_000_000;
 /// Pixels of an image, then of all those of one file.
@@ -116,7 +118,7 @@ impl Package {
     pub(super) fn leave_out(&mut self, path: &str) {
         let name = clean(path);
         let note = format!("\"{name}\" cannot be read in the model: what it holds is left out");
-        if !self.unread.contains(&note) {
+        if self.unread.len() < MAX_NOTES && !self.unread.contains(&note) {
             self.unread.push(note);
         }
     }

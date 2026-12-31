@@ -12,6 +12,7 @@ use super::model::{
     each_par, height, plain, weight, Align, Bands, Block, Fill, Heading, Image, Line, Model, Page,
     Par, ParStyle, Placed, Role, Run, Segment, Shape, Stroke, Table, TextStyle,
 };
+use super::package::MAX_NOTES;
 use super::xml::clean;
 use crate::compile::{substitute, Fonts};
 use crate::escape::{escape_string, escape_text};
@@ -25,9 +26,6 @@ const FOLDER_NOTE: &str =
 /// Elements of the header, footer, cover and last page. Real ones have less than
 /// a thousand.
 const MAX_WRITTEN: usize = 100_000;
-
-/// Notes about what is left out.
-const MAX_NOTES: usize = 30;
 
 pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
     // A title style that the model does not use is only the default one: the
