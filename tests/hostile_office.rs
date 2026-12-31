@@ -390,17 +390,20 @@ fn accepted_nesting_does_not_overflow() {
          <wps:txbxContent>";
     let end = "</wps:txbxContent></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>\
          </w:r></w:p>";
-    for (open, close, count) in [
-        (text_box, end, 30),
-        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 80),
-        ("<w:ins>", "</w:ins>", 240),
+    for (open, close, count, kept) in [
+        (text_box, end, 10, true),
+        (text_box, end, 30, false),
+        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 10, true),
+        ("<w:tbl><w:tr><w:tc>", "</w:tc></w:tr></w:tbl>", 80, false),
+        ("<w:ins>", "</w:ins>", 240, true),
     ] {
         let inner = "<w:p><w:r><w:t>Deep</w:t></w:r></w:p>";
         let last = nested(count, open, inner, close);
         let model = word(dir.path(), &format!("{BODY}{PAGE_BREAK}{last}"));
-        let folder = try_import(dir.path(), &model).unwrap();
-        assert!(read(&folder, "last-page.typ").contains("Deep"));
-        std::fs::remove_dir_all(folder).unwrap();
+        try_import(dir.path(), &model).unwrap();
+        // What Typst cannot nest is left out: the template always works.
+        assert_eq!(render(dir.path()).contains("Deep"), kept, "{open}");
+        std::fs::remove_dir_all(dir.path().join("brand")).unwrap();
     }
     let last = nested(
         120,
@@ -414,8 +417,9 @@ fn accepted_nesting_does_not_overflow() {
         &format!("<text:h text:outline-level=\"1\">A</text:h><text:soft-page-break/>{last}"),
         &[],
     );
-    let folder = try_import(dir.path(), &model).unwrap();
-    assert!(read(&folder, "last-page.typ").contains("Deep"));
+    let notes = notes_of(dir.path(), &model);
+    assert_eq!(notes.matches("inside each other").count(), 1, "{notes}");
+    assert!(!render(dir.path()).contains("Deep"));
 }
 
 #[test]

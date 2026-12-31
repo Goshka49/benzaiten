@@ -16,7 +16,7 @@ use super::model::{
     height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Model, Page, Par, ParStyle,
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
-use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NODES, MAX_STOPS, MAX_TABS};
+use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_STOPS, MAX_TABS};
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
@@ -106,6 +106,8 @@ struct Reader<'p, 'd, 'i> {
     list_count: usize,
     /// Elements at a fixed place, found in a cell or a shape.
     fixed: Vec<Block>,
+    /// Tables and shapes that hold what is being read.
+    depth: usize,
     /// From the text of the page to the cell being read.
     cell_left: f64,
     /// Texts of the notes of the last element, then of the current page.
@@ -156,6 +158,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
         item: None,
         list_count: 0,
         fixed: Vec::new(),
+        depth: 0,
         cell_left: 0.0,
         new_notes: Vec::new(),
         page_notes: Vec::new(),
@@ -1626,12 +1629,23 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 "p" | "h" | "list" | "table" | "section" | "numbered-paragraph"
             )
         });
-        content.flat_map(|n| self.unbroken(n)).collect()
+        self.kept(content)
     }
 
     fn nested(&mut self, node: Node) -> Vec<Block> {
-        let content = node.children().filter(Node::is_element);
-        content.flat_map(|n| self.unbroken(n)).collect()
+        self.kept(node.children().filter(Node::is_element))
+    }
+
+    /// What is inside a shape, a cell or a note, up to a number of levels.
+    fn kept<'a, 'b: 'a>(&mut self, content: impl Iterator<Item = Node<'a, 'b>>) -> Vec<Block> {
+        if self.depth == MAX_NESTED {
+            self.images.too_nested();
+            return Vec::new();
+        }
+        self.depth += 1;
+        let blocks = content.flat_map(|n| self.unbroken(n)).collect();
+        self.depth -= 1;
+        blocks
     }
 
     /// Content of a shape or a cell, which cannot change page. What is at a fixed

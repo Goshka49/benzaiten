@@ -27,6 +27,8 @@ pub(super) const MAX_PARTS: usize = 5000;
 pub(super) const MAX_NODES: usize = 2_000_000;
 /// Nested XML elements, as in libxml2. Real documents stay below 60.
 pub(super) const MAX_DEPTH: usize = 256;
+/// Tables and shapes inside each other. Typst stops at 14 tables.
+pub(super) const MAX_NESTED: usize = 10;
 /// Attributes of one XML element.
 pub(super) const MAX_ATTRIBUTES: usize = 1000;
 /// Columns of a table. Word stops at 63.

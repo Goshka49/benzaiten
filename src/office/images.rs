@@ -12,7 +12,7 @@ use super::metafile;
 use super::model::Table;
 use super::package::{
     Package, MAX_COLUMNS, MAX_DRAWINGS, MAX_DRAWING_TIME, MAX_DRAWN, MAX_IMAGE, MAX_IMAGES,
-    MAX_NAME, MAX_NOTES, MAX_PIXELS,
+    MAX_NAME, MAX_NESTED, MAX_NOTES, MAX_PIXELS,
 };
 use super::xml::clean;
 use crate::check;
@@ -45,6 +45,13 @@ impl Images {
         if table.limit_columns() {
             self.warn(warning);
         }
+    }
+
+    /// Tells that a table or a shape is inside too many others.
+    pub(super) fn too_nested(&mut self) {
+        self.warn(format!(
+            "tables and shapes inside each other: only {MAX_NESTED} levels are kept"
+        ));
     }
 
     /// Tells something to the user, once.

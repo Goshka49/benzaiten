@@ -18,7 +18,7 @@ use super::model::{
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::numbering::{indents, Numbering};
-use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NODES, MAX_TABS};
+use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_TABS};
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
@@ -824,6 +824,10 @@ impl Reader<'_> {
     /// Content of a table cell, a shape or a note. What is at a fixed place of the
     /// page is kept apart.
     fn nested(&mut self, parent: Node, rels: &Rels) -> Vec<Block> {
+        if self.depth == MAX_NESTED {
+            self.images.too_nested();
+            return Vec::new();
+        }
         self.depth += 1;
         let (fixed, inside) = (self.blocks(parent, rels).into_iter())
             .partition(|block| matches!(block, Block::Placed(_)));
