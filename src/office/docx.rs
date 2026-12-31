@@ -1125,7 +1125,9 @@ impl Reader<'_> {
             }
             "dayShort" | "dayLong" | "monthShort" | "monthLong" | "yearShort" | "yearLong" => {
                 let field = Run::Field("date".to_string(), style.clone());
-                if !out.line.par.runs.contains(&field) {
+                // The parts of a date are close to each other.
+                let mut last = out.line.par.runs.iter().rev().take(10);
+                if !last.any(|run| *run == field) {
                     out.line.par.runs.push(field);
                 }
             }
@@ -1217,8 +1219,13 @@ impl Reader<'_> {
             Some("right") => (width, Align::Right),
             _ => return,
         };
-        let before = par.runs.iter().filter(|r| **r == Run::Tab).count();
         let stops = &mut par.style.tabs;
+        // After too many of them, the next ones are usual tabs.
+        if stops.len() > MAX_TABS {
+            return;
+        }
+        let tabs = par.runs.iter().filter(|r| **r == Run::Tab);
+        let before = tabs.take(MAX_TABS).count();
         stops.sort_by(|a, b| a.0.total_cmp(&b.0));
         stops.truncate(before);
         stops.retain(|(at, _)| *at < stop.0 - 20.0);

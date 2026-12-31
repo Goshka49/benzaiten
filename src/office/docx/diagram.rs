@@ -34,6 +34,7 @@ impl Reader<'_> {
             .cloned()
             // Files changed by other programs can lose the link, not the name.
             .or_else(|| {
+                doc.as_ref()?;
                 let name = data?.replace("/data", "/drawing");
                 rels.values().find(|target| **target == name).cloned()
             });

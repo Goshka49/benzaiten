@@ -281,6 +281,24 @@ fn small_files_do_not_take_a_long_time() {
         "<x/>".repeat(1_500_000)
     );
     assert!(import(&numbered(dir.path(), &items, "", &shared)));
+
+    // Elements that look at all those before them.
+    let tabs = "<w:ptab w:alignment=\"right\"/>".repeat(400_000);
+    assert!(import(&word(
+        dir.path(),
+        &format!("<w:p><w:r>{tabs}</w:r></w:p>")
+    )));
+    let days: String = (0..200_000)
+        .map(|i| format!("<w:r><w:rPr><w:color w:val=\"{i:06x}\"/></w:rPr><w:dayShort/></w:r>"))
+        .collect();
+    assert!(import(&word(dir.path(), &format!("<w:p>{days}</w:p>"))));
+    let links: String = (0..200_000)
+        .map(|i| format!("<Relationship Id=\"h{i}\" Type=\"x/x\" Target=\"h{i:06}.xml\"/>"))
+        .collect();
+    let ids = "<dgm:relIds r:dm=\"h1\"/>".repeat(200_000);
+    let diagrams = graphic(&format!("<a:wgp>{ids}</a:wgp>"));
+    let model = word_with(dir.path(), &diagrams, "", &links, &[]);
+    assert!(import(&model));
 }
 
 #[test]
