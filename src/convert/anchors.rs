@@ -270,6 +270,8 @@ pub(super) fn resolve_anchors(
                     continue;
                 };
                 match event {
+                    // The names do not have it.
+                    Event::SoftBreak | Event::HardBreak => text.push(' '),
                     Event::Text(t) | Event::Code(t) | Event::Math { latex: t, .. } => {
                         text.push_str(t);
                         name.push_str(t);

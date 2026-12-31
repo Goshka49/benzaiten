@@ -327,6 +327,13 @@ fn links_lead_to_the_heading_that_has_this_name() {
     }
 }
 
+/// A link without a text shows the words of a heading apart.
+#[test]
+fn the_text_of_a_heading_keeps_its_line_breaks() {
+    let (text, _) = render("[](#foobar) [](#ab)\n\nFoo\nbar\n===\n\n# A<br>B");
+    assert!(text.starts_with("Foo bar   A B"), "{text}");
+}
+
 #[test]
 fn refused_links_keep_their_text() {
     for url in [
