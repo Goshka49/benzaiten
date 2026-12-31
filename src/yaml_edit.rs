@@ -5,6 +5,7 @@
 //! settings. When the small change does not give them, the group around it is
 //! written again, then the next one, and at the end the whole file.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use anyhow::{bail, ensure, Result};
@@ -421,6 +422,9 @@ struct TreeReader<'a> {
     /// Place in the text of each character given to the parser.
     places: Vec<usize>,
     tokens: Vec<(usize, TokenType)>,
+    /// Place of each `-`, by the one that the parser gives: after the spaces and the
+    /// comment that follow.
+    dashes: BTreeMap<usize, usize>,
     stack: Vec<Open>,
     root: Option<Node>,
 }
@@ -431,15 +435,28 @@ fn read_tree(text: &str) -> Option<Tree> {
         text,
         places,
         tokens: Vec::new(),
+        dashes: BTreeMap::new(),
         stack: Vec::new(),
         root: None,
     };
-    reader.tokens = Scanner::new(clean.chars())
-        // The start of a group is not where its first key is: the order of the
-        // places would be lost.
-        .filter(|Token(_, kind)| *kind != TokenType::BlockMappingStart)
-        .map(|Token(mark, kind)| (reader.place(mark), kind))
-        .collect();
+    let mut last = 0;
+    for Token(mark, kind) in Scanner::new(clean.chars()) {
+        let mut place = reader.place(mark);
+        match kind {
+            // The start of a group is not where its first key is: the order of the
+            // places would be lost.
+            TokenType::BlockMappingStart => continue,
+            TokenType::BlockEntry => {
+                let start = line_start(text, place).max(last);
+                let dash = start + text.get(start..place)?.find('-')?;
+                reader.dashes.insert(place, dash);
+                place = dash;
+            }
+            _ => {}
+        }
+        last = place;
+        reader.tokens.push((place, kind));
+    }
     let mut parser = Parser::new_from_str(&clean);
     loop {
         let (event, mark) = parser.next_token().ok()?;
@@ -493,6 +510,11 @@ impl TreeReader<'_> {
         match event {
             Event::MappingStart(..) if is_flow => self.open(place, Shape::FlowMap(Vec::new())),
             Event::MappingStart(..) => self.open(place, Shape::BlockMap(Vec::new())),
+            // Items that are not further to the right than their key: the place is
+            // the one of the first item.
+            Event::SequenceStart(..) if self.dashes.contains_key(&place) && !self.in_items() => {
+                self.open(self.dashes[&place], Shape::Items)
+            }
             Event::SequenceStart(..) if is_flow => self.open(place, Shape::Inline),
             Event::SequenceStart(..) => self.open(place, Shape::Items),
             Event::MappingEnd | Event::SequenceEnd => {
@@ -500,7 +522,12 @@ impl TreeReader<'_> {
                 if matches!(node.shape, Shape::FlowMap(_) | Shape::Inline) {
                     // After a last `,`, the parser gives the place of this one.
                     let comma = self.text[place..].strip_prefix(',').map(|_| place + 1);
-                    node.range.end = comma.map_or(place, |p| skip_blank(self.text, p)) + 1;
+                    let end = comma.map_or(place, |p| skip_blank(self.text, p));
+                    // The first key of a group without braces can have some.
+                    if !self.text[end..].starts_with(['}', ']']) {
+                        return None;
+                    }
+                    node.range.end = end + 1;
                 }
                 self.add(String::new(), node);
             }
@@ -515,6 +542,11 @@ impl TreeReader<'_> {
         Some(())
     }
 
+    fn in_items(&self) -> bool {
+        let open = self.stack.last();
+        open.is_some_and(|open| matches!(open.node.shape, Shape::Items))
+    }
+
     fn open(&mut self, place: usize, shape: Shape) {
         let range = place..place;
         let node = Node { range, shape };
@@ -526,7 +558,10 @@ impl TreeReader<'_> {
     fn add(&mut self, name: String, value: Node) {
         let colon = match self.token_after(value.range.start.max(value.range.end.saturating_sub(1)))
         {
-            Some((place, TokenType::Value)) => Some(place + 1),
+            // The parser can lose count after an unusual line break.
+            Some((place, TokenType::Value)) if self.text[*place..].starts_with(':') => {
+                Some(place + 1)
+            }
             _ => None,
         };
         let Some(Open { node, key }) = self.stack.last_mut() else {
@@ -567,9 +602,14 @@ impl TreeReader<'_> {
                     return None;
                 }
                 let header_end = start + header.find(char::is_whitespace).unwrap_or(header.len());
-                let end = lines_end(self.text, header_end, col);
-                // Without lines, the place is the one of the header.
-                let end = if place == start { header_end } else { end };
+                // With `+`, the empty lines at the end count.
+                let keeps = self.text[start..header_end].contains('+');
+                // Without lines, the place is not the one of a line of this text.
+                let end = if place == start || text.trim().is_empty() {
+                    header_end
+                } else {
+                    lines_end(self.text, header_end, col, keeps)
+                };
                 (start..end, Shape::Lines { header_end })
             }
         };
@@ -610,7 +650,7 @@ fn plain_len(text: &str) -> usize {
 /// Length of a text with its quotes, at the start of `text`.
 fn quoted_len(text: &str) -> Option<usize> {
     let mut chars = text.char_indices().peekable();
-    let (_, quote) = chars.next()?;
+    let (_, quote) = chars.next().filter(|(_, c)| matches!(c, '"' | '\''))?;
     while let Some((i, c)) = chars.next() {
         if c == '\\' && quote == '"' {
             chars.next();
@@ -625,8 +665,9 @@ fn quoted_len(text: &str) -> Option<usize> {
     None
 }
 
-/// End of the lines at least at this column, after the line of `place`.
-fn lines_end(text: &str, place: usize, col: usize) -> usize {
+/// End of the lines at least at this column, after the line of `place`. `keeps` is
+/// for the empty lines at their end.
+fn lines_end(text: &str, place: usize, col: usize, keeps: bool) -> usize {
     let mut end = place;
     let mut start = next_line(text, place);
     while start < text.len() {
@@ -635,7 +676,7 @@ fn lines_end(text: &str, place: usize, col: usize) -> usize {
         if !is_blank && indent_of(line) < col {
             break;
         }
-        if !is_blank {
+        if !is_blank || keeps {
             end = start + line.len();
         }
         start = next_line(text, start);
@@ -1137,6 +1178,57 @@ mod tests {
             ("a:\n- x\n", "b", "a:\n- x\nb: z\n"),
         ] {
             assert_eq!(put(before, path, "z"), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn the_items_of_a_list_can_start_below_their_key() {
+        for (before, path, after) in [
+            ("p:\n- { x: 1 } \n", "a", "p:\n- { x: 1 } \na: z\n"),
+            (
+                "# c\np: # d\n- { x: 1 }\n- [y]\n# e\nq: 2 # f\n",
+                "p",
+                "# c\np: z # d\n# e\nq: 2 # f\n",
+            ),
+            ("p:\n- [y]\nq: 2 # f\n", "p.x", "p:\n  x: z\nq: 2 # f\n"),
+            ("p:\r\n- x\r\n- \r\n", "a", "p:\r\n- x\r\n- \r\na: z\r\n"),
+            (
+                "p:\n  - x\n  - # c\nq: 2 # d\n",
+                "q",
+                "p:\n  - x\n  - # c\nq: z # d\n",
+            ),
+        ] {
+            assert_eq!(put(before, path, "z"), after, "{before}");
+        }
+        assert_eq!(remove("p:\n- { x: 1 }\nq: 2 # f\n", "p"), "q: 2 # f\n");
+    }
+
+    #[test]
+    fn a_text_without_lines_or_with_empty_ones_keeps_the_comments() {
+        for (before, path, after) in [
+            ("p: |\nq: 2 # c\n", "p", "p: z\nq: 2 # c\n"),
+            (
+                "a: 1 # c\np: |+\n  x\n\n",
+                "b",
+                "a: 1 # c\np: |+\n  x\n\nb: z\n",
+            ),
+            (
+                "a: 1 # c\np: |+\n  x\n\nq: 2\n",
+                "p",
+                "a: 1 # c\np: z\nq: 2\n",
+            ),
+        ] {
+            assert_eq!(put(before, path, "z"), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn an_unusual_line_break_in_a_text_does_not_stop_the_program() {
+        for (yaml, path, value) in [
+            ("e: |\n x\u{85}\rb:", "a.b", text("z")),
+            ("g: >\n >é\n'é': #é", "b", Value::Null),
+        ] {
+            put_value(yaml, path, &value);
         }
     }
 

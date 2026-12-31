@@ -7,7 +7,7 @@
 //! A `.typ` file, which defines `#let page(meta) = …`, can also draw the
 //! header, the footer and the backgrounds.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -243,7 +243,10 @@ pub fn render(
             }
         }
     };
-    let mut notes = Notes::default();
+    let mut notes = Notes {
+        sizes: meta.0.iter().map(|(k, v)| (k.clone(), size(v))).collect(),
+        ..Notes::default()
+    };
     for (key, value) in &mut meta.0 {
         if let ("logo", Value::Text(path)) = (key.as_str(), &mut *value) {
             *path = picture(path, opts).context("logo")?;
@@ -288,6 +291,7 @@ pub fn render(
             for (_, v) in map {
                 if let Value::Text(text) = v {
                     check(text, key);
+                    notes.check_size(text).with_context(|| key.clone())?;
                     let result = convert(text, opts);
                     notes.warnings.extend(result.warnings);
                     *v = Value::Typst(format!("[{}]", result.body.trim_end()));
@@ -313,11 +317,42 @@ fn picture(path: &str, opts: &ConvertOptions) -> Result<String> {
     Ok(source)
 }
 
+/// Bytes that the fields of a text can add when they are repeated.
+const MAX_REPEATED: usize = 1 << 20;
+/// What a field takes besides its text.
+const FIELD: usize = 500;
+
 /// What the conversion of the pages tells.
 #[derive(Default)]
 struct Notes {
     warnings: Vec<String>,
     files: BTreeSet<PathBuf>,
+    /// Bytes of the texts of each setting.
+    sizes: HashMap<String, usize>,
+}
+
+impl Notes {
+    /// Refuses a small text whose fields would fill the memory.
+    fn check_size(&self, text: &str) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        let repeated = fields(text).into_iter().filter(|name| !seen.insert(*name));
+        let added: usize = repeated
+            .map(|name| FIELD + self.sizes.get(name).unwrap_or(&0))
+            .sum();
+        if added > MAX_REPEATED {
+            bail!("the fields of this text are repeated too many times");
+        }
+        Ok(())
+    }
+}
+
+fn size(value: &Value) -> usize {
+    match value {
+        Value::Text(text) | Value::Typst(text) => text.len(),
+        Value::List(items) => items.iter().map(size).sum(),
+        Value::Map(map) => map.iter().map(|(_, value)| size(value)).sum(),
+        Value::Null | Value::Bool(_) => 0,
+    }
 }
 
 fn page_content(
@@ -348,6 +383,7 @@ fn page_content(
             let text =
                 std::fs::read_to_string(&file).with_context(|| format!("cannot read {path}"))?;
             check(&text, place);
+            notes.check_size(&text).with_context(|| place.to_string())?;
             let result = convert(
                 &text,
                 &ConvertOptions {

@@ -182,6 +182,10 @@ fn wrong_values_name_the_key_and_the_file() {
             "recipients-table.columns.2: a group of settings is not a column",
         ),
         (
+            "revisions-table: { columns: { field: false } }",
+            "revisions-table.columns: a group of settings is not a column",
+        ),
+        (
             "alerts: { tip: { background: x } }",
             "alerts.tip.background: \"x\" is not false or a color",
         ),

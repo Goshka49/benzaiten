@@ -24,7 +24,7 @@ fn benzaiten(dir: &Path, args: &[&str]) -> Output {
 /// Returns the messages, as an error when there is no PDF.
 fn convert(dir: &Path, settings: &str) -> Result<String, String> {
     let document =
-        format!("---\n{settings}\n---\n# Plan\n\nText.\n\n| a | b |\n|---|---|\n| c | d |\n");
+        format!("---\n{settings}\n---\n# Plan\n\nText, [link](https://a.example).\n\n| a | b |\n|---|---|\n| c | d |\n");
     std::fs::write(dir.join("doc.md"), document).unwrap();
     let out = benzaiten(dir, &["doc.md", "-t", "report", "-o", "doc.pdf"]);
     let messages = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -159,6 +159,108 @@ fn choices_that_repeat_each_other_do_not_fill_the_memory() {
     assert_eq!(count, 1, "{messages}");
 }
 
+/// Converts `doc.md`, which must not take minutes.
+fn convert_in_time(dir: &Path) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_benzaiten"))
+        .args(["doc.md", "-t", "report"])
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("APPDATA", dir.join("roaming"))
+        .env_remove("XDG_CONFIG_HOME")
+        .stderr(std::fs::File::create(dir.join("messages")).unwrap())
+        .spawn()
+        .unwrap();
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() > 60 {
+            child.kill().unwrap();
+            panic!("too long");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let mut out = child.wait_with_output().unwrap();
+    out.stderr = std::fs::read(dir.join("messages")).unwrap();
+    out
+}
+
+#[test]
+fn thousands_of_choices_do_not_take_minutes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = String::new();
+    let mut choices = String::from("choices:\n");
+    for i in 0..10_000 {
+        settings.push_str(&format!("q{i}: a\n"));
+        choices.push_str(&format!("  q{i}: {{ a: {{ z{i}: x }} }}\n"));
+    }
+    let document = format!("---\n{settings}{choices}---\n# T\n");
+    std::fs::write(dir.path().join("doc.md"), document).unwrap();
+    let out = convert_in_time(dir.path());
+    assert!(out.status.success(), "{:?}", out.status);
+}
+
+/// Nothing is written in the pipe: reading it would never end.
+#[cfg(unix)]
+#[test]
+fn a_page_that_names_a_pipe_does_not_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = Command::new("mkfifo")
+        .arg(dir.path().join("pipe.typ"))
+        .status();
+    assert!(pipe.unwrap().success());
+    let page = "#let page(meta) = [See \"pipe.typ\"]\n";
+    std::fs::write(dir.path().join("cover.typ"), page).unwrap();
+    let document = "---\ncover: cover.typ\n---\n# T\n";
+    std::fs::write(dir.path().join("doc.md"), document).unwrap();
+    let out = convert_in_time(dir.path());
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn a_small_text_does_not_fill_the_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let people = "x, ".repeat(200_000);
+    let err = convert(dir.path(), &format!("recipients: [{people}]")).unwrap_err();
+    assert!(
+        err.contains("recipients: 200000 entries are too many"),
+        "{err}"
+    );
+    let fields = "$a$ ".repeat(150_000);
+    let err = convert(dir.path(), &format!("a: b\nfooter: \"{fields}\"")).unwrap_err();
+    assert!(err.contains("footer: the fields of this text"), "{err}");
+    std::fs::write(dir.path().join("cover.md"), "$a$ ".repeat(200)).unwrap();
+    let long = "word ".repeat(5_000);
+    let err = convert(dir.path(), &format!("a: {long}\ncover: cover.md")).unwrap_err();
+    assert!(err.contains("cover: the fields of this text"), "{err}");
+    // What a document can really hold.
+    convert(
+        dir.path(),
+        &format!(
+            "a: b\nfooter: \"{}\"\nrecipients: [{}]",
+            "$a$ ".repeat(200),
+            "x, ".repeat(1000)
+        ),
+    )
+    .unwrap();
+}
+
+/// The name goes in the Typst code.
+#[cfg(unix)]
+#[test]
+fn a_template_can_have_any_folder_name() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("doc.md"), "# T\n").unwrap();
+    for name in ["a\"b", "a\\b", "a b", "é#$", "'"] {
+        let folder = dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let code = "#import \"part.typ\": part\n#let template(meta, body) = { part; body }";
+        std::fs::write(folder.join("template.typ"), code).unwrap();
+        std::fs::write(folder.join("part.typ"), "#let part = [x]").unwrap();
+        let out = benzaiten(dir.path(), &["doc.md", "-t", &format!("./{name}")]);
+        let messages = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{name}: {messages}");
+    }
+}
+
 #[test]
 fn many_groups_inside_each_other_do_not_crash() {
     let dir = tempfile::tempdir().unwrap();
@@ -186,6 +288,8 @@ fn numbers_without_limits_do_not_crash() {
         format!("page: {{ margins: {{ left: -{many}pt }} }}"),
         format!("page: {{ margins: {many}% }}"),
         format!("cover: {{ margins: {many}cm }}"),
+        "line-spacing: 1e300".to_string(),
+        "line-spacing: -1e300".to_string(),
         format!(
             "revisions: [{{ version: 1 }}]\n\
              revisions-table: {{ columns: [{{ field: version, width: {many}pt }}] }}"
