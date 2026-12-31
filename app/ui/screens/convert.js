@@ -31,7 +31,8 @@ export function mount(root, context) {
   let exported = null;
   let exporting = false;
   let usable = false;
-  let lastExport = Promise.resolve();
+  // Whether the last export worked, once it is done.
+  let lastExport = Promise.resolve(true);
 
   // What another screen left as it was.
   const { left } = context;
@@ -293,8 +294,10 @@ export function mount(root, context) {
     }
     exporting = false;
     if (from === file) exported = done;
+    else if (done.error) tell(done.error);
     showResult();
     showExport();
+    return !done.error;
   }
 
   function showResult() {
@@ -351,9 +354,7 @@ export function mount(root, context) {
 
   ready = async () => {
     if (picking) return false;
-    if (!exporting) return true;
-    await lastExport;
-    return !(exported && exported.error);
+    return exporting ? lastExport : true;
   };
 
   leave = () => {
