@@ -471,6 +471,17 @@ fn huge_html_is_read_in_a_short_time() {
     eprintln!("{:?}", start.elapsed());
 }
 
+/// The text of a line is not searched up to its end again for each of its parts.
+#[test]
+fn a_huge_line_is_read_in_a_short_time() {
+    for unit in ["http://a.b ", "https:// ", "\\", "a@b.c ", "# "] {
+        let start = Instant::now();
+        conv(&unit.repeat(1_000_000 / unit.len()));
+        let limit = Duration::from_secs(8);
+        assert!(start.elapsed() < limit, "{unit:?}: {:?}", start.elapsed());
+    }
+}
+
 // Definition lists
 
 #[test]
