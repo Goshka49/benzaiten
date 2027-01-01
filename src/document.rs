@@ -276,8 +276,10 @@ impl Input {
         if !path.exists() {
             bail!("input file does not exist: {}", path.display());
         }
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
+        let text = read_text(path).with_context(|| format!("cannot read {}", path.display()))?;
+/// Advice for a file in another encoding, such as the one of an old text editor.
+const NOT_UTF8: &str = "the file is not UTF-8 text: save it again with the UTF-8 encoding";
+
         let base_dir = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -344,6 +346,14 @@ impl Document {
 /// parent folder.
 fn load_config(base_dir: &Path, open: impl Fn(&Path) -> Access) -> Result<(Metadata, PathBuf)> {
     let Some(path) = base_dir
+/// Text of a file.
+fn read_text(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => anyhow!("{NOT_UTF8}"),
+        _ => e.into(),
+    })
+}
+
         .ancestors()
         .map(|dir| dir.join(CONFIG_FILE))
         .find(|p| p.is_file())
@@ -369,8 +379,7 @@ fn load_user_config() -> Result<(Metadata, PathBuf)> {
 
 /// Settings of a file, and the folder their paths are relative to.
 fn read_config(path: &Path) -> Result<(Metadata, PathBuf)> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = read_text(path).with_context(|| format!("cannot read {}", path.display()))?;
     let config = meta::parse_file(&text).with_context(|| path.display().to_string())?;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     Ok((config, dir))
@@ -678,10 +687,9 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     meta.set("lang", Value::Text(lang.clone()));
     settings::check(&sources, &meta, &template, &access, &mut meta_warnings)?;
     let style = match &options.style {
-        Some(path) => Some(
-            std::fs::read_to_string(path)
-                .with_context(|| format!("cannot read style {}", path.display()))?,
-        ),
+        Some(path) => {
+            Some(read_text(path).with_context(|| format!("cannot read style {}", path.display()))?)
+        }
         None => None,
     };
 
