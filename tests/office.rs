@@ -1023,3 +1023,45 @@ fn a_tall_header_pushes_the_text_of_the_cover() {
     assert_eq!(tops.len(), 3, "{settings}");
     assert!(tops.iter().all(|top| *top >= 96.0), "{settings}");
 }
+
+/// Table of one column, whose first cell has a color.
+fn cells(cells: &[&str]) -> String {
+    let fill = "<w:tcPr><w:shd w:fill=\"D9E2F3\"/></w:tcPr>";
+    let rows = cells
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| {
+            let fill = if i == 0 { fill } else { "" };
+            format!("<w:tr><w:tc>{fill}{cell}</w:tc></w:tr>")
+        })
+        .collect::<String>();
+    format!("<w:tbl><w:tblGrid><w:gridCol w:w=\"6000\"/></w:tblGrid>{rows}</w:tbl>")
+}
+
+#[test]
+fn a_cover_can_be_laid_out_in_a_table() {
+    const BREAK: &str = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
+    let title = "<w:p>@\"Titre\"/></w:pPr><w:r><w:t>Sample title</w:t></w:r></w:p>";
+    let large = "<w:p><w:r><w:rPr><w:sz w:val=\"48\"/></w:rPr><w:t>Sample title</w:t></w:r></w:p>";
+    let other = "<w:p><w:r><w:t>Quality</w:t></w:r></w:p>";
+    let drawing = "<w:p><w:r><w:pict><v:rect style=\"width:50pt;height:50pt\" \
+                   fillcolor=\"#123456\"/></w:pict></w:r></w:p>";
+    let heading = "<w:p>@\"Titre1\"/></w:pPr><w:r><w:t>Sample part</w:t></w:r></w:p>";
+    for (parts, is_cover) in [
+        (vec![title, other], true),
+        (vec![other, large, drawing], true),
+        (vec![other, drawing], false),
+        (vec![large, other], false),
+        (vec![other, large, drawing, heading], false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word(dir.path(), &format!("{}{BREAK}{BODY}", cells(&parts)));
+        let (_, settings) = import(dir.path(), &model);
+        assert_eq!(!settings.contains("cover: false"), is_cover, "{settings}");
+        // The color of a cell of the cover is not the one of the tables.
+        assert_eq!(!settings.contains("d9e2f3"), is_cover, "{settings}");
+        let pages = pages(dir.path());
+        assert!(pages[0].contains("My plan"), "{pages:?}");
+        assert_eq!(pages[0].contains("Quality"), is_cover, "{pages:?}");
+    }
+}

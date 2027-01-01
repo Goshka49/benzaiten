@@ -13,6 +13,7 @@ use super::model::{
     Par, ParStyle, Placed, Role, Run, Segment, Shape, Stroke, Table, TextStyle,
 };
 use super::package::MAX_NOTES;
+use super::read::{has_drawing, is_layout, LARGE};
 use super::xml::clean;
 use crate::compile::{substitute, Fonts};
 use crate::escape::{escape_string, escape_text};
@@ -356,7 +357,9 @@ fn split(model: &mut Model) -> Pages {
             && plain(&p.blocks).chars().count() < 1500
     };
     let decorated = |p: &Part| {
-        has(&p.blocks, |r| r == Role::Title) || p.blocks.iter().any(has_drawing) || {
+        let laid_out = |b: &Block| matches!(b, Block::Table(t) if is_layout(t));
+        let shown = |b: &Block| has_drawing(b) || laid_out(b);
+        has(&p.blocks, |r| r == Role::Title) || p.blocks.iter().any(shown) || {
             let s = &model.sections[p.section];
             s.first.is_some() || s.valign != "top"
         }
@@ -582,17 +585,6 @@ fn is_blank(blocks: &[Block]) -> bool {
     })
 }
 
-fn has_drawing(block: &Block) -> bool {
-    match block {
-        Block::Placed(_) => true,
-        Block::Par(p) => p
-            .runs
-            .iter()
-            .any(|r| matches!(r, Run::Placed(_) | Run::Image(_))),
-        _ => false,
-    }
-}
-
 fn par_text(par: &Par) -> String {
     let text: String = par
         .runs
@@ -693,7 +685,7 @@ fn fill_fields(
             par.role == Role::Title && !field
         } else {
             // No title style: the largest text is the title.
-            largest >= 16.0 && size == largest && Some(&text) != model.organization.as_ref()
+            largest >= LARGE && size == largest && Some(&text) != model.organization.as_ref()
         };
         if is_title || Some(&text) == model.title.as_ref() {
             if titled {
