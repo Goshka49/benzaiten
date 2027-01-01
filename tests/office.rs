@@ -1406,3 +1406,29 @@ fn controls_of_libreoffice_give_default_values() {
         "{settings}"
     );
 }
+
+#[test]
+fn lengths_of_word_with_a_unit_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/>\
+                  <w:rPr><w:sz w:val=\"17pt\"/></w:rPr></w:style>";
+    let line =
+        "<w:p><w:pPr><w:spacing w:line=\"18pt\" w:lineRule=\"auto\" w:before=\"1in\"/></w:pPr>\
+                <w:r><w:t>Kept</w:t></w:r></w:p>";
+    let model = word_with(dir.path(), BODY, styles, line);
+    change(
+        &model,
+        "w:w=\"12240\" w:h=\"15840\"",
+        "w:w=\"419.5pt\" w:h=\"595.3pt\"",
+    );
+    change(&model, "w:right=\"720\"", "w:right=\"2cm\"");
+    let (folder, settings) = import(dir.path(), &model);
+    for expected in ["format: a5", "right: 56.69pt", "level-2: { size: 17pt"] {
+        assert!(settings.contains(expected), "{expected}: {settings}");
+    }
+    let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+    assert!(
+        header.contains("above: 72pt, below: 6pt, line: 1.5"),
+        "{header}"
+    );
+}

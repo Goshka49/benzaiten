@@ -27,7 +27,7 @@ use super::read::{
 };
 use super::theme::Theme;
 use super::xml::{
-    attr, child, clean, find, font_name, font_size, hex, language, number, path, twips,
+    attr, child, clean, find, font_name, font_size, hex, language, measure, number, path, twips,
 };
 
 /// Drawing unit: 12700 per point.
@@ -313,9 +313,9 @@ fn par_style(node: Option<Node>) -> ParStyle {
     if let Some(spacing) = child(p, "spacing") {
         style.above = twips(attr(spacing, "before"));
         style.below = twips(attr(spacing, "after"));
-        style.line = number(attr(spacing, "line")).map(|v| match attr(spacing, "lineRule") {
-            Some("exact" | "atLeast") => Line::Exact(v / 20.0),
-            _ => Line::Times(v / 240.0),
+        style.line = twips(attr(spacing, "line")).map(|v| match attr(spacing, "lineRule") {
+            Some("exact" | "atLeast") => Line::Exact(v),
+            _ => Line::Times(v / 12.0),
         });
     }
     if let Some(ind) = child(p, "ind") {
@@ -460,8 +460,7 @@ impl Reader<'_> {
         };
         TextStyle {
             font: child(r, "rFonts").and_then(|n| self.font(n)),
-            size: number(child(r, "sz").and_then(|n| attr(n, "val")))
-                .and_then(|v| font_size(v / 2.0)),
+            size: measure(child(r, "sz").and_then(|n| attr(n, "val")), 2.0).and_then(font_size),
             color: child(r, "color").and_then(|n| attr(n, "val")).and_then(hex),
             bold: on(child(r, "b")),
             italic: on(child(r, "i")),
