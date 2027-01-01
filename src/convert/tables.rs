@@ -119,6 +119,16 @@ impl<'e> TypstWriter<'_, 'e> {
         };
         let mut header = grid.rows.iter().take(grid.header);
         grid.repeats = !header.any(|row| row.cells.iter().any(has_note));
+        self.orient(layout.wide);
+        let landscape = self.landscape_open || matches!(self.zone, Some((Zone::Landscape, _)));
+        let breakable = if landscape {
+            layout.tall_landscape
+        } else {
+            layout.tall
+        };
+        if breakable || nested {
+            grid.look = Some(look);
+        }
         let table = grid.table_call(alignments);
         // Without a caption, a table in a cell is laid out by Typst alone, like
         // one with merged cells.
@@ -152,7 +162,10 @@ impl<'e> TypstWriter<'_, 'e> {
             // The text around a nested table can have another look.
             let sizes = match &layout.sizes {
                 Some(sizes) if self.nested == 0 => format!(", sizes: {sizes}"),
-                _ => sample.map_or_else(String::new, |sample| format!(", sample: {sample}")),
+                _ => sample.map_or_else(String::new, |sample| {
+                    let look = crate::layout::look_name(look);
+                    format!(", sample: {sample}, look: \"{look}\"")
+                }),
             };
             let split = if layout.cuts.is_empty() {
                 ""
@@ -164,14 +177,6 @@ impl<'e> TypstWriter<'_, 'e> {
             } else {
                 format!("benzaiten-table({words}, {table}{sizes}{split})")
             }
-        };
-        self.orient(layout.wide);
-
-        let landscape = self.landscape_open || matches!(self.zone, Some((Zone::Landscape, _)));
-        let breakable = if landscape {
-            layout.tall_landscape
-        } else {
-            layout.tall
         };
         self.sep();
         if caption.is_none() {
@@ -257,6 +262,8 @@ pub(super) struct Grid {
     pub(super) merged: bool,
     /// The header is written again on each page.
     pub(super) repeats: bool,
+    /// Look of the citations, for a table that can go on over several pages.
+    pub(super) look: Option<Look>,
 }
 
 impl Grid {
@@ -359,6 +366,7 @@ impl Grid {
             columns,
             merged,
             repeats: true,
+            look: None,
         })
     }
 
@@ -508,6 +516,13 @@ impl Grid {
             format!("[#text(weight: \"regular\")[{}]]", cell.markup)
         } else {
             format!("[{}]", cell.markup)
+        };
+        let content = match self.look {
+            Some(look) if y < self.header && cell.markup.contains("#cite(") => {
+                let look = crate::layout::look_name(look);
+                format!("[#benzaiten-header-cell(\"{look}\"){content}]")
+            }
+            _ => content,
         };
         if args.is_empty() {
             content

@@ -907,3 +907,186 @@ fn formulas_side_by_side_have_a_text() {
         out.shows("𝛼𝛽");
     }
 }
+
+/// Page and number of each row, and size of each page.
+type Rows = (Vec<(usize, usize)>, Vec<(f64, f64)>);
+
+/// Rows of the tables: the cells that hold `row` and a number, with the page of each one.
+/// None may leave its page or cover another one.
+#[track_caller]
+fn rows(header: &str, body: &str) -> Rows {
+    fn walk(frame: &Frame, top: f64, rows: &mut Vec<(usize, f64)>) {
+        for (point, item) in frame.items() {
+            let y = top + point.y.to_pt();
+            match item {
+                FrameItem::Group(group) => walk(&group.frame, y + group.transform.ty.to_pt(), rows),
+                FrameItem::Text(text) => {
+                    let number = text.text.trim().strip_prefix("row");
+                    rows.extend(number.and_then(|n| n.parse().ok()).map(|n| (n, y)));
+                }
+                _ => {}
+            }
+        }
+    }
+    let dir = folder(SOURCES);
+    let md = format!("---\nlang: en\nbibliography: s.bib\n{header}\n---\n{body}\n");
+    fs::write(dir.path().join("doc.md"), md).unwrap();
+    fs::write(
+        dir.path().join("style.typ"),
+        "#show strike: it => context {\n  \
+         if here().position().y == 0pt { panic(\"not in the document\") }\n  it\n}\n",
+    )
+    .unwrap();
+    let mut args = vec!["benzaiten".to_string()];
+    args.push(dir.path().join("doc.md").display().to_string());
+    if body.contains("~~") {
+        let style = dir.path().join("style.typ").display().to_string();
+        args.extend(["--style".to_string(), style]);
+    }
+    let document = prepare(&Args::parse_from(args)).unwrap();
+    assert!(document.warnings.is_empty(), "{:?}", document.warnings);
+    let doc = compile_doc(&document.source, &document.access, &document.template)
+        .unwrap_or_else(|e| panic!("{header} {body:.200}: {e:#}"));
+    let (mut all, mut sizes) = (Vec::new(), Vec::new());
+    for (page, frame) in doc.pages().iter().map(|page| &page.frame).enumerate() {
+        let (width, height) = (frame.size().x.to_pt(), frame.size().y.to_pt());
+        sizes.push((width, height));
+        let mut rows = Vec::new();
+        walk(frame, 0.0, &mut rows);
+        for (i, (row, y)) in rows.iter().enumerate() {
+            assert!(*y < height - 20.0, "row {row} leaves page {page}: {y}");
+            for (other, place) in &rows[..i] {
+                let apart = (y - place).abs() > 5.0;
+                assert!(apart, "rows {other} and {row} at {y}, page {page}");
+            }
+            all.push((page, *row));
+        }
+    }
+    (all, sizes)
+}
+
+/// Table with this many rows. `cell` is in the last column of one row out of ten.
+fn long_table(head: &str, cell: &str, count: usize) -> String {
+    let rows = (0..count).map(|n| {
+        let cell = if n % 10 == 3 { cell } else { "" };
+        format!("| row{n} | a | b {cell} |\n")
+    });
+    let rows: String = rows.collect();
+    format!("| A | B | {head} |\n|---|---|---|\n{rows}")
+}
+
+/// The numbers from 0, each one once and in order.
+fn numbers(rows: &[(usize, usize)]) -> Vec<usize> {
+    rows.iter().map(|(_, row)| *row).collect()
+}
+
+#[test]
+fn a_tall_table_with_a_citation_goes_on_over_the_pages() {
+    let prefixed = |start: &str, table: &str| -> String {
+        let lines = table.lines().map(|line| format!("{start}{line}\n"));
+        lines.collect()
+    };
+    let table = |cell: &str| long_table("C", cell, 100);
+    let merged = (0..100).map(|n| format!("<tr><td>row{n}</td><td colspan=2>[@guide]</td></tr>"));
+    let cited = table("[@guide]");
+    let documents = [
+        ("", cited.clone()),
+        ("", table("as @guide says [@moreau2021; @okafor2019, p. 3]")),
+        ("", long_table("C [@guide]", "", 100)),
+        ("", format!("Table: Cap [@guide]\n\n{cited}")),
+        ("", prefixed("> ", &format!("[!NOTE]\n{cited}"))),
+        ("", format!("- item\n\n{}", prefixed("  ", &cited))),
+        ("", format!("<table>{}</table>", merged.collect::<String>())),
+        ("", table("note[^1]") + "\n[^1]: in [@guide]\n"),
+        ("template: report", format!("# T\n\n{cited}")),
+        ("citation-style: apa", cited.clone()),
+        ("citation-style: mla", cited.clone()),
+        ("citation-style: chicago-notes", cited.clone()),
+    ];
+    for (header, body) in documents {
+        let (rows, pages) = rows(header, &body);
+        assert_eq!(
+            numbers(&rows),
+            Vec::from_iter(0..100),
+            "{header} {body:.80}"
+        );
+        assert!(pages.len() >= 3, "{header} {body:.80}");
+    }
+    // A table smaller than half of a page stays in one piece.
+    for lines in [25, 28, 31] {
+        let text = "text\n\n".repeat(lines);
+        let (rows, _) = rows("", &format!("{text}{}", long_table("C", "[@guide]", 12)));
+        let page = rows[0].0;
+        assert!(rows.iter().all(|(at, _)| *at == page), "{lines}: {rows:?}");
+    }
+}
+
+#[test]
+fn a_wide_table_with_a_citation_goes_to_landscape() {
+    let head: String = (0..16).map(|n| format!("| Column{n} ")).collect();
+    for last in ["x", "[@guide]", "@guide"] {
+        let body = format!(
+            "{head}|\n{}|\n{}| {last} |\n\n[@guide]\n",
+            "|---".repeat(16),
+            "| value".repeat(15)
+        );
+        let (_, pages) = rows("", &body);
+        assert!(pages[0].0 > pages[0].1, "{last}: {pages:?}");
+    }
+}
+
+#[test]
+fn a_very_long_table_holds_citations_anywhere() {
+    for style in ["ieee", "apa", "chicago-notes"] {
+        for (head, cell) in [
+            ("C [@okafor2019]", ""),
+            (
+                "C",
+                "one of the widest cells, as [@okafor2019, p. 2] and @guide say",
+            ),
+        ] {
+            let table = long_table(head, cell, 700);
+            let (rows, _) = rows(&format!("citation-style: {style}"), &table);
+            assert_eq!(numbers(&rows), Vec::from_iter(0..700), "{style} {head}");
+        }
+    }
+    // What is only measured has no number and does not go in the list.
+    let table = long_table("C [@okafor2019]", "widest [@guide]", 700);
+    let out = render("ieee", &format!("First [@moreau2021].\n\n{table}"));
+    out.shows("First [1].");
+    out.shows("C [2] row0");
+    out.shows("row3 a b widest [3]");
+    out.shows("Bibliography [1] C. Moreau and O. Lind");
+    out.shows("[2] A. Okafor");
+    out.shows("[3] ACME");
+}
+
+#[test]
+fn a_block_that_cannot_be_measured_does_not_change_the_others() {
+    // The style stops Typst where the struck text is only measured.
+    let wide: String = (0..16).map(|n| format!("| Column{n} ")).collect();
+    let wide = format!("{wide}|\n{}|\n", "|---".repeat(16));
+    let tall = long_table("C", "~~old~~ [@guide]", 100);
+    let (rows, pages) = rows("", &format!("{tall}\ntext\n\n{wide}"));
+    assert_eq!(numbers(&rows), Vec::from_iter(0..100));
+    assert!(pages.iter().any(|(w, h)| w > h), "{pages:?}");
+}
+
+/// Typst lays out a header at the end of a page, then moves it to the next one: a
+/// citation there was not found.
+#[test]
+fn a_header_with_a_citation_can_start_anywhere_on_a_page() {
+    let table = long_table("C [@guide]", "[@moreau2021]", 60);
+    for style in ["ieee", "chicago-notes"] {
+        for lines in 30..39 {
+            let text = "text\n\n".repeat(lines);
+            let style = format!("citation-style: {style}");
+            let (rows, _) = rows(&style, &format!("{text}{table}"));
+            assert_eq!(numbers(&rows), Vec::from_iter(0..60), "{style} {lines}");
+        }
+    }
+    let text = "text\n\n".repeat(34);
+    let out = render("ieee", &format!("{text}{table}"));
+    assert_eq!(out.text().matches("C[1]").count(), 2, "{:?}", out.pages);
+    out.hides("[00]");
+}
