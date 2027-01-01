@@ -22,7 +22,8 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
-    line, style_work, table_look, unknown_text, valign, whole_image, Inline, NUMBER_FORMAT,
+    line, style_work, table_look, unknown_text, valign, whole_image, Inline, MAX_VALUE,
+    NUMBER_FORMAT,
 };
 use super::theme::Theme;
 use super::xml::{
@@ -34,9 +35,6 @@ const EMU: f64 = 12700.0;
 
 /// Note about an image that the file only names.
 const NO_FILE: &str = "an image of the model is not in its file: insert it in the model again";
-
-/// Characters kept from the text of a control.
-const MAX_VALUE: usize = 1000;
 
 #[derive(Default, Clone)]
 struct Style {

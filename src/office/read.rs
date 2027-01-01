@@ -108,6 +108,9 @@ impl Inline {
     }
 }
 
+/// Characters kept from the text of a control.
+pub const MAX_VALUE: usize = 1000;
+
 /// Note about page numbers such as `i, ii, iii`.
 pub const NUMBER_FORMAT: &str = "the page numbers of the model have another format: they are \
      written 1, 2, 3";

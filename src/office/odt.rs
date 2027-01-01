@@ -20,7 +20,7 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
-    style_work, table_look, unknown_text, valign, whole_image, Inline, NUMBER_FORMAT,
+    style_work, table_look, unknown_text, valign, whole_image, Inline, MAX_VALUE, NUMBER_FORMAT,
 };
 use super::xml::{attr, child, find, font_name, font_size, hex, language, length, number, path};
 
@@ -67,6 +67,8 @@ struct Style {
 #[derive(Default)]
 struct Layout {
     page: Page,
+    /// The margins of its page were turned with it.
+    landscape: bool,
     /// Smallest height of the header and footer, with their distance to the
     /// text, then that distance alone.
     header: (f64, f64),
@@ -116,6 +118,8 @@ struct Reader<'p, 'd, 'i> {
     /// Texts of the notes of the last element, then of the current page.
     new_notes: Vec<Block>,
     page_notes: Vec<Block>,
+    /// Texts of the controls that give a setting.
+    values: Vec<(String, String)>,
 }
 
 pub fn read(package: &mut Package) -> Result<Model> {
@@ -165,6 +169,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
         cell_left: 0.0,
         new_notes: Vec::new(),
         page_notes: Vec::new(),
+        values: Vec::new(),
     };
     let fonts = reader.read_fonts(&[&styles, &content]);
     for (doc, scope) in [(&styles, Scope::Pages), (&content, Scope::Content)] {
@@ -227,6 +232,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
     });
     model.table = reader.table.take().unwrap_or_default();
     model.sections = sections;
+    model.values = std::mem::take(&mut reader.values);
     model.watermark = reader.watermark.take();
     model.files = std::mem::take(&mut reader.images.files);
     model.files.extend(fonts);
@@ -381,7 +387,8 @@ fn par_style(node: Option<Node>) -> ParStyle {
     style
 }
 
-/// Page layout, always as a portrait page.
+/// Page layout, always as a portrait page. Its header and footer are not in the
+/// margins yet.
 fn read_layout(node: Node) -> Layout {
     let properties = child(node, "page-layout-properties");
     let p = properties.map(props).unwrap_or_default();
@@ -390,7 +397,15 @@ fn read_layout(node: Node) -> Layout {
     let mut width = get("page-width").unwrap_or(595.3);
     let mut height = get("page-height").unwrap_or(841.9);
     let mut margins = ["margin-top", "margin-right", "margin-bottom", "margin-left"].map(side);
-    if width > height {
+    // The borders are between the margins and the text.
+    let inside = ["top", "right", "bottom", "left"]
+        .map(|side| side_border(&p, side).map_or(0.0, |(width, _)| width));
+    for (margin, more) in margins.iter_mut().zip(inside.iter().zip(padding(&p))) {
+        *margin += more.0 + more.1;
+    }
+    let (header, footer) = (margins[0], margins[2]);
+    let landscape = width > height;
+    if landscape {
         (width, height) = (height, width);
         margins.rotate_right(1);
     }
@@ -407,9 +422,10 @@ fn read_layout(node: Node) -> Layout {
             width,
             height,
             margins,
-            header: margins[0],
-            footer: margins[2],
+            header,
+            footer,
         },
+        landscape,
         header: band("header-style", "margin-bottom").unwrap_or_default(),
         footer: band("footer-style", "margin-top").unwrap_or_default(),
         color: p.get("background-color").and_then(|v| hex(v)),
@@ -883,6 +899,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         let layout = attr(node, "page-layout-name").unwrap_or("");
         let lost = self.layouts.get(layout).map(|l| l.lost.clone());
         section.lost = lost.unwrap_or_default();
+        let landscape = self.layouts.get(layout).is_some_and(|l| l.landscape);
         let (mut page, header, footer, color, image) = match self.layouts.get(layout) {
             Some(l) => (
                 l.page.clone(),
@@ -912,6 +929,8 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         let mut read = bands(self, &page, "");
         for (blocks, band, side) in [(&read[0], header, 0), (&read[1], footer, 2)] {
             if let Some(blocks) = blocks {
+                // The top of a landscape page is on the right of a portrait one.
+                let side = if landscape { side + 1 } else { side };
                 page.margins[side] += room(blocks, band);
             }
         }
@@ -1209,6 +1228,9 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                         self.inline(node, base, line);
                         continue;
                     };
+                    if !waiting {
+                        self.keep_value(&name, node);
+                    }
                     // The field takes the place and the style of the first
                     // text. Page breaks and drawings are kept.
                     let mut shown = Inline::default();
@@ -1328,6 +1350,21 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 _ => self.inline(node, base, line),
             }
         }
+    }
+
+    /// Keeps the text of a control that gives a setting.
+    fn keep_value(&mut self, field: &str, control: Node) {
+        if self.values.iter().any(|(name, _)| name == field) {
+            return;
+        }
+        let text: String = control
+            .descendants()
+            .filter(|n| n.is_text())
+            .filter_map(|n| n.text())
+            .flat_map(str::chars)
+            .take(MAX_VALUE)
+            .collect();
+        self.values.push((field.to_string(), text));
     }
 
     /// Reads a drawing, and adds it to the page or to the paragraph.

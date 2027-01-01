@@ -1340,3 +1340,69 @@ fn change(model: &Path, from: &str, to: &str) {
         .collect();
     archive(model, &parts);
 }
+
+#[test]
+fn margins_of_libreoffice_hold_the_header_and_the_borders() {
+    let header = "<style:header><text:p>Kept</text:p></style:header>";
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    let turned = "fo:page-width=\"29.7cm\" fo:page-height=\"21cm\"";
+    for (size, margins, expected, start) in [
+        // The header is above the text of the landscape page: on the right here.
+        (
+            turned,
+            "fo:margin-top=\"40pt\" fo:margin-right=\"80pt\" fo:margin-bottom=\"60pt\" \
+             fo:margin-left=\"100pt\"",
+            "{ top: 100pt, right: 54.4pt, bottom: 80pt, left: 60pt }",
+            "top: 40pt",
+        ),
+        (
+            "fo:page-width=\"21cm\" fo:page-height=\"29.7cm\"",
+            "fo:margin=\"20pt\" fo:border=\"2pt solid #000000\" fo:padding=\"10pt\" \
+             fo:padding-left=\"30pt\"",
+            "{ top: 46.4pt, right: 32pt, bottom: 32pt, left: 52pt }",
+            "top: 32pt",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = libre(dir.path(), "", header, body);
+        change(
+            &model,
+            "fo:page-width=\"21cm\" fo:page-height=\"29.7cm\"",
+            size,
+        );
+        change(&model, "fo:margin=\"2cm\"", margins);
+        let (folder, settings) = import(dir.path(), &model);
+        assert!(settings.contains(expected), "{settings}");
+        let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+        assert!(header.contains(start), "{header}");
+    }
+}
+
+#[test]
+fn controls_of_libreoffice_give_default_values() {
+    let control = |more: &str, label: &str, text: &str| {
+        format!(
+            "<text:p><text:content-control {more} text:alias=\"{label}\">\
+             <text:span>{text}</text:span></text:content-control></text:p>"
+        )
+    };
+    let waiting = "text:showing-place-holder=\"true\"";
+    let body = [
+        control(waiting, "Confidentiality", "Choose"),
+        control("", "Subtitle", "Yearly: review"),
+        control("", "Confidentiality", "Internal"),
+        control("", "Subtitle", "Another"),
+        "<text:h text:outline-level=\"1\">A</text:h>".to_string(),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let model = libre(dir.path(), "", "", &body.concat());
+    let (_, settings) = import(dir.path(), &model);
+    assert!(
+        settings.contains("\nsubtitle: \"Yearly: review\""),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("\nconfidential: \"Internal\""),
+        "{settings}"
+    );
+}
