@@ -108,6 +108,12 @@ impl Inline {
     }
 }
 
+/// Note about a field that shows the last text of a style, such as the current chapter.
+pub fn unknown_text(style: &str) -> String {
+    let style = clean(style);
+    format!("a field shows the text of the style \"{style}\" in each page: it is left out")
+}
+
 /// Place of something that cannot be drawn, with a note for the user.
 pub fn left_out(note: &str, (x, y, width, height): (f64, f64, f64, f64)) -> Placed {
     let mut placed = Placed::new(Shape::Rect, x, y, width, height);

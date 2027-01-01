@@ -1147,3 +1147,92 @@ fn merged_cells_take_several_rows() {
         assert!(text.contains(word), "{text}");
     }
 }
+
+/// Same as `import`, with the notes shown to the user.
+fn import_notes(dir: &Path, model: &Path) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_benzaiten"))
+        .args(["--new-template".as_ref(), dir.join("brand").as_os_str()])
+        .args(["--from".as_ref(), model.as_os_str()])
+        .output()
+        .unwrap();
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{notes}");
+    notes
+}
+
+#[test]
+fn only_the_title_replaces_a_text_of_the_page() {
+    let simple = |style: &str| {
+        format!(
+            "<w:p><w:fldSimple w:instr=' STYLEREF {style} '><w:r><w:t>Sample</w:t></w:r>\
+             </w:fldSimple></w:p>"
+        )
+    };
+    let part = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let long = |style: &str| {
+        format!(
+            "<w:p>{}<w:r><w:instrText>STYLEREF {style}</w:instrText></w:r>{}\
+             <w:r><w:t>Sample</w:t></w:r>{}</w:p>",
+            part("begin"),
+            part("separate"),
+            part("end")
+        )
+    };
+    for (style, is_title) in [
+        ("Titre", true),
+        ("\"Title\" \\* MERGEFORMAT", true),
+        ("\"Titre 1\"", false),
+        ("\"heading 1\" \\n", false),
+        ("1", false),
+        ("\\n 1", false),
+        ("\"Unknown\"", false),
+    ] {
+        for field in [simple(style), long(style)] {
+            let dir = tempfile::tempdir().unwrap();
+            let header = format!("<w:p><w:r><w:t>Kept</w:t></w:r></w:p>{field}");
+            let model = word_with(dir.path(), BODY, "", &header);
+            let notes = import_notes(dir.path(), &model);
+            assert_eq!(
+                !notes.contains("shows the text of the style"),
+                is_title,
+                "{notes}"
+            );
+            let header = std::fs::read_to_string(dir.path().join("brand/header.typ")).unwrap();
+            assert_eq!(header.contains("\\$title\\$"), is_title, "{style} {header}");
+            assert!(
+                header.contains("Kept") && !header.contains("Sample"),
+                "{header}"
+            );
+        }
+    }
+
+    let styles = "<style:style style:name=\"Title\" style:family=\"paragraph\"/>";
+    let style_ref =
+        |name: &str| format!("<text:style-ref text:ref-name=\"{name}\">Sample</text:style-ref>");
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    for (field, note) in [
+        (style_ref("Title"), ""),
+        (style_ref("Heading 1"), "the style \"Heading 1\""),
+        (
+            "<text:chapter>Sample</text:chapter>".to_string(),
+            "the current chapter",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let header = format!("<style:header><text:p>Kept {field}</text:p></style:header>");
+        let model = libre(dir.path(), styles, &header, body);
+        let notes = import_notes(dir.path(), &model);
+        let header = std::fs::read_to_string(dir.path().join("brand/header.typ")).unwrap();
+        assert_eq!(header.contains("\\$title\\$"), note.is_empty(), "{header}");
+        assert!(
+            header.contains("Kept") && !header.contains("Sample"),
+            "{header}"
+        );
+        assert_eq!(
+            notes.contains("it is left out"),
+            !note.is_empty(),
+            "{notes}"
+        );
+        assert!(notes.contains(note), "{notes}");
+    }
+}

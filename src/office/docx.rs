@@ -22,7 +22,7 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
-    line, style_work, table_look, valign, whole_image, Inline,
+    line, style_work, table_look, unknown_text, valign, whole_image, Inline,
 };
 use super::theme::Theme;
 use super::xml::{
@@ -379,6 +379,19 @@ fn field_name(instruction: &str) -> Option<String> {
         _ => return None,
     };
     Some(name.to_string())
+}
+
+/// Style named by a field that shows a text of the page.
+fn named_style(instruction: &str) -> Option<String> {
+    let (name, rest) = instruction.trim().split_once(char::is_whitespace)?;
+    if !name.eq_ignore_ascii_case("STYLEREF") {
+        return None;
+    }
+    let style = match rest.trim_start().strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => rest.split_whitespace().find(|word| !word.starts_with('\\')),
+    };
+    Some(style.unwrap_or("").chars().take(100).collect())
 }
 
 /// Field shown by a content control.
@@ -1015,7 +1028,11 @@ impl Reader<'_> {
             "fldSimple" => {
                 let start = out.line.par.runs.len();
                 self.inline(node, rels, out);
-                if let Some(field) = attr(node, "instr").and_then(field_name) {
+                let instruction = attr(node, "instr").unwrap_or("");
+                if let Some(style) = self.other_style(instruction) {
+                    out.line.par.runs.truncate(start);
+                    out.line.note(unknown_text(&style));
+                } else if let Some(field) = field_name(instruction) {
                     replace_runs(&mut out.line.par.runs, start, &field);
                 }
             }
@@ -1261,6 +1278,29 @@ impl Reader<'_> {
         stops.push(stop);
     }
 
+    /// Style whose text a field shows, unless it is the one of the title: what the
+    /// text of each page holds is not known here.
+    fn other_style(&mut self, instruction: &str) -> Option<String> {
+        let style = named_style(instruction)?;
+        // The field holds the name shown by Word, in its language. The identifier of
+        // the style comes from it.
+        let id = style.replace(' ', "");
+        let id = if self.styles.contains_key(&id) {
+            Some(id)
+        } else {
+            self.package.count(self.styles.len());
+            let name = style.to_lowercase();
+            let mut styles = self.styles.iter();
+            styles
+                .find(|(_, s)| s.name == name)
+                .map(|(id, _)| id.clone())
+        };
+        // A number is a level of heading.
+        let is_level = matches!(style.as_bytes(), [b'1'..=b'9']);
+        let is_title = !is_level && id.is_some_and(|id| self.role(&id) == Role::Title);
+        (!is_title).then_some(style)
+    }
+
     fn end_field(&mut self, field: OpenField, style: &TextStyle, out: &mut Text) {
         let runs = &mut out.line.par.runs;
         let instruction = field.text.trim();
@@ -1272,6 +1312,9 @@ impl Reader<'_> {
         let is_empty = runs.len() <= field.start;
         if name == "TOC" {
             out.line.par.role = Role::Contents;
+        } else if let Some(style) = self.other_style(instruction) {
+            runs.truncate(field.start);
+            out.line.note(unknown_text(&style));
         } else if let Some(name) = field_name(instruction) {
             if is_empty {
                 runs.push(Run::Text(String::new(), style.clone()));

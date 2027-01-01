@@ -20,7 +20,7 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
-    style_work, table_look, valign, whole_image, Inline,
+    style_work, table_look, unknown_text, valign, whole_image, Inline,
 };
 use super::xml::{attr, child, find, font_name, font_size, hex, language, length, number, path};
 
@@ -1148,7 +1148,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 "content-control" | "ruby-text" | "note" | "s" | "tab" | "line-break" | "title"
                 | "subject" | "author-name" | "initial-creator" | "creator" | "date"
                 | "creation-date" | "modification-date" | "print-date" | "page-number"
-                | "page-count" | "user-defined" | "placeholder"
+                | "page-count" | "user-defined" | "placeholder" | "chapter" | "style-ref"
                     if hidden => {}
                 _ if hidden && is_drawing(node) => {}
                 "span" => {
@@ -1256,6 +1256,25 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 }
                 "page-number" => line.par.runs.push(field("page")),
                 "page-count" => line.par.runs.push(field("pages")),
+                "chapter" => {
+                    line.note("a field shows the current chapter: it is left out".to_string())
+                }
+                "style-ref" => {
+                    let shown: String = attr(node, "ref-name")
+                        .unwrap_or("")
+                        .chars()
+                        .take(100)
+                        .collect();
+                    let name = shown.replace(' ', "_20_");
+                    if !self.count_style("paragraph", &name) {
+                        return;
+                    }
+                    if self.role(node, &name) == Role::Title {
+                        line.par.runs.push(field("title"));
+                    } else {
+                        line.note(unknown_text(&shown));
+                    }
+                }
                 "user-defined" | "placeholder" => {
                     let label = if is(node, "user-defined") {
                         attr(node, "name")
