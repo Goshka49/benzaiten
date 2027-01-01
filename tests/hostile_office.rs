@@ -463,6 +463,73 @@ fn spans_and_repeats_are_bounded() {
     assert!(render(dir.path()).contains("Wide"));
 }
 
+/// Cells that take several rows never cover each other.
+#[test]
+fn spans_of_rows_are_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = |spans: [&str; 2], text: &str| {
+        let [columns, rows] = spans;
+        format!(
+            "<table:table-cell table:number-columns-spanned=\"{columns}\" \
+             table:number-rows-spanned=\"{rows}\"><text:p>{text}</text:p></table:table-cell>"
+        )
+    };
+    let rows = [
+        cell(["1", "1"], "a") + &cell(["2", "4000000000"], "b") + &cell(["1", "-5"], "c"),
+        cell(["4000000000", "1e300"], "d") + &cell(["4000000000", "2"], "e"),
+        String::new(),
+        cell(["1", "9"], "f"),
+    ];
+    let rows = rows.map(|row| format!("<table:table-row>{row}</table:table-row>"));
+    let body = format!(
+        "<text:h text:outline-level=\"1\">A</text:h><text:soft-page-break/>\
+         <table:table>{}</table:table>",
+        rows.concat()
+    );
+    let model = libre(dir.path(), "", &body, &[]);
+    let folder = try_import(dir.path(), &model).unwrap();
+    let last = read(&folder, "last-page.typ");
+    assert!(last.len() < 10_000);
+    assert!(
+        last.contains("x: 1, y: 0, rowspan: 4, colspan: 2"),
+        "{last}"
+    );
+    assert!(
+        last.contains("x: 3, y: 1, rowspan: 2, colspan: 97"),
+        "{last}"
+    );
+    let text = render(dir.path());
+    assert!(text.contains('b') && text.contains('e'), "{text}");
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // Merged cells that no other one starts, or that are not below each other.
+    let merged = |span: u32, text: &str| {
+        format!(
+            "<w:tc><w:tcPr><w:gridSpan w:val=\"{span}\"/><w:vMerge/></w:tcPr>\
+             <w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+        )
+    };
+    let rows = [
+        merged(1, "One") + &merged(1, "Two"),
+        merged(2, "Three") + &merged(100_000_000, "Four"),
+        String::new(),
+        merged(2, "Five") + &merged(1, "Six"),
+        merged(1, "Seven") + &merged(2, "Eight"),
+    ];
+    let rows = rows.map(|row| format!("<w:tr>{row}</w:tr>")).concat();
+    let model = word(
+        dir.path(),
+        &format!("{BODY}{PAGE_BREAK}<w:tbl>{rows}</w:tbl>"),
+    );
+    try_import(dir.path(), &model).unwrap();
+    let text = render(dir.path());
+    for word in [
+        "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+    ] {
+        assert!(text.contains(word), "{text}");
+    }
+}
+
 #[test]
 fn oversized_last_pages_are_refused() {
     let dir = tempfile::tempdir().unwrap();

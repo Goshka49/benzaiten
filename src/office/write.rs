@@ -1351,11 +1351,19 @@ impl Writer {
             "#grid(\n  columns: {columns},\n  inset: (x: {}, y: 0pt),",
             pt(table.inset.unwrap_or(5.4))
         );
-        for row in &table.rows {
+        // Cells that take several rows leave holes: each one then tells its place.
+        let places = table.has_tall_cells().then(|| table.places());
+        for (y, row) in table.rows.iter().enumerate() {
             let mut used = 0;
-            for cell in row {
+            for (i, cell) in row.iter().enumerate() {
                 used += cell.span;
                 let mut options = vec![format!("align: {}", cell.valign)];
+                if let Some(places) = &places {
+                    options.push(format!("x: {}, y: {y}", places[y][i]));
+                }
+                if cell.rows > 1 {
+                    options.push(format!("rowspan: {}", cell.rows));
+                }
                 if cell.span > 1 {
                     options.push(format!("colspan: {}", cell.span));
                 }
@@ -1379,8 +1387,10 @@ impl Writer {
                     indent(&self.blocks(&cell.blocks), 4)
                 );
             }
-            for _ in used..count {
-                out.push_str("  [],\n");
+            if places.is_none() {
+                for _ in used..count {
+                    out.push_str("  [],\n");
+                }
             }
         }
         out.push_str(")\n");

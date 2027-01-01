@@ -1648,6 +1648,8 @@ impl Reader<'_> {
                 .and_then(|p| path(p, &["tblCellMar", "left"]))
                 .and_then(|n| twips(attr(n, "w"))),
         };
+        // Row and place of the last cell of each column, which the next rows can extend.
+        let mut above: HashMap<usize, (usize, usize)> = HashMap::new();
         for (y, row) in rows.iter().enumerate() {
             let cells = inside(*row, "tc");
             let last = cells.len().saturating_sub(1);
@@ -1683,7 +1685,27 @@ impl Reader<'_> {
                 self.cell_left = outer + left;
                 let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
                 left += own.sum::<f64>();
+                let start = column;
                 column = column.saturating_add(span);
+                let merge = p.and_then(|p| child(p, "vMerge"));
+                if merge.is_some_and(|n| !matches!(attr(n, "val"), Some("restart"))) {
+                    let first = above.get(&start).and_then(|(from, x)| {
+                        let tall = table.rows.get_mut(*from)?.get_mut(*x)?;
+                        (tall.span == span && from + tall.rows == y).then_some(tall)
+                    });
+                    // The content of the next ones is not shown.
+                    if let Some(tall) = first {
+                        tall.rows += 1;
+                        let [_, _, bottom, _] = strokes;
+                        tall.strokes[2] = bottom;
+                        continue;
+                    }
+                }
+                if merge.is_some() {
+                    above.insert(start, (y, line.len()));
+                } else {
+                    above.remove(&start);
+                }
                 line.push(Cell {
                     blocks: self.nested(*cell, rels),
                     fill,
@@ -1693,6 +1715,7 @@ impl Reader<'_> {
                             .and_then(|n| attr(n, "val")),
                     ),
                     span,
+                    rows: 1,
                 });
             }
             self.cell_left = outer;

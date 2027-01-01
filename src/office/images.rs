@@ -42,7 +42,7 @@ impl Images {
     pub(super) fn check_table(&mut self, table: &mut Table) {
         let warning =
             format!("a table has more than {MAX_COLUMNS} columns: the last ones are left out");
-        if table.limit_columns() {
+        if table.limit() {
             self.warn(warning);
         }
     }

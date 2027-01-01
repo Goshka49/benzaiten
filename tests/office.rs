@@ -1065,3 +1065,85 @@ fn a_cover_can_be_laid_out_in_a_table() {
         assert_eq!(pages[0].contains("Quality"), is_cover, "{pages:?}");
     }
 }
+
+/// What `header.typ` says of each cell, without its look.
+fn grid_cells(folder: &Path) -> Vec<String> {
+    let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+    let cells = header.split("grid.cell(").skip(1);
+    cells
+        .map(|cell| {
+            let options = cell.split(")[").next().unwrap();
+            options.split(", stroke").next().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn merged_cells_take_several_rows() {
+    let cell = |merge: &str, text: &str| {
+        format!("<w:tc><w:tcPr>{merge}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+    };
+    let (start, next) = ("<w:vMerge w:val=\"restart\"/>", "<w:vMerge/>");
+    let wide = "<w:gridSpan w:val=\"2\"/>";
+    let rows = [
+        [cell(start, "Mark"), cell("", "Name"), cell(start, "Side")],
+        [cell(next, "hidden"), cell("", "Code"), cell(next, "")],
+        // A merged cell of another width is a cell of its own.
+        [
+            cell(next, ""),
+            cell(&format!("{wide}{next}"), "Alone"),
+            String::new(),
+        ],
+    ];
+    let rows: String = rows
+        .map(|r| format!("<w:tr>{}</w:tr>", r.concat()))
+        .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let model = word_with(dir.path(), BODY, "", &format!("<w:tbl>{rows}</w:tbl>"));
+    let (folder, _) = import(dir.path(), &model);
+    let expected = [
+        "align: top, x: 0, y: 0, rowspan: 3",
+        "align: top, x: 1, y: 0",
+        "align: top, x: 2, y: 0, rowspan: 2",
+        "align: top, x: 1, y: 1",
+        "align: top, x: 1, y: 2, colspan: 2",
+    ];
+    assert_eq!(grid_cells(&folder), expected);
+    let text = pages(dir.path()).concat();
+    for word in ["Mark", "Name", "Side", "Code", "Alone"] {
+        assert!(text.contains(word), "{text}");
+    }
+    assert!(!text.contains("hidden"), "{text}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let cell = |spans: &str, text: &str| {
+        format!("<table:table-cell {spans}><text:p>{text}</text:p></table:table-cell>")
+    };
+    let covered = "<table:covered-table-cell/>";
+    let rows = [
+        [
+            cell("table:number-rows-spanned=\"2\"", "Mark"),
+            cell("", "Name"),
+        ],
+        [covered.to_string(), cell("", "Code")],
+    ];
+    let rows = rows.map(|r| format!("<table:table-row>{}</table:table-row>", r.concat()));
+    let header = format!(
+        "<style:header><table:table><table:table-column table:number-columns-repeated=\"2\"/>{}\
+         </table:table></style:header>",
+        rows.concat()
+    );
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    let model = libre(dir.path(), "", &header, body);
+    let (folder, _) = import(dir.path(), &model);
+    let expected = [
+        "align: top, x: 0, y: 0, rowspan: 2",
+        "align: top, x: 1, y: 0",
+        "align: top, x: 1, y: 1",
+    ];
+    assert_eq!(grid_cells(&folder), expected);
+    let text = pages(dir.path()).concat();
+    for word in ["Mark", "Name", "Code"] {
+        assert!(text.contains(word), "{text}");
+    }
+}

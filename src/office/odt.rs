@@ -1039,6 +1039,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             blocks: part.map_or(Vec::new(), |n| self.nested(n)),
             valign: "top",
             span: 1,
+            rows: 1,
             ..Default::default()
         });
         vec![Block::Table(Table {
@@ -1697,9 +1698,11 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             let (mut column, mut left, outer) = (0usize, 0.0, self.cell_left);
             for cell in row.children().filter(|n| is(*n, "table-cell")) {
                 let style = self.props("table-cell", attr(cell, "style-name"));
-                let span = number(attr(cell, "number-columns-spanned"))
-                    .map_or(1, |v| v as usize)
-                    .max(1);
+                let spanned = |key| {
+                    let count = number(attr(cell, key));
+                    count.map_or(1, |v| v as usize).max(1)
+                };
+                let span = spanned("number-columns-spanned");
                 self.cell_left = outer + left;
                 let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
                 left += own.sum::<f64>();
@@ -1713,6 +1716,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                     strokes: ["top", "right", "bottom", "left"].map(|s| side_border(&style, s)),
                     valign: valign(style.get("vertical-align").map(String::as_str)),
                     span,
+                    rows: spanned("number-rows-spanned"),
                 });
             }
             self.cell_left = outer;

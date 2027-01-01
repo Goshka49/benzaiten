@@ -182,7 +182,9 @@ pub struct Cell {
     pub strokes: [Stroke; 4],
     /// `top`, `horizon` or `bottom`.
     pub valign: &'static str,
+    /// Columns, then rows that it takes.
     pub span: usize,
+    pub rows: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -396,28 +398,121 @@ pub(super) fn weight(blocks: &[Block]) -> usize {
     blocks.iter().map(one).sum()
 }
 
+/// For each column, the rows still taken by the cells of the rows above.
+#[derive(Default)]
+struct Taken(Vec<usize>);
+
+impl Taken {
+    fn next_row(&mut self) {
+        for rows in &mut self.0 {
+            *rows = rows.saturating_sub(1);
+        }
+    }
+
+    fn is_free(&self, column: usize) -> bool {
+        self.0.get(column).is_none_or(|rows| *rows == 0)
+    }
+
+    /// First free column from this one.
+    fn free(&self, mut column: usize) -> usize {
+        while !self.is_free(column) {
+            column += 1;
+        }
+        column
+    }
+
+    fn take(&mut self, column: usize, cell: &Cell) {
+        let end = column + cell.span;
+        if self.0.len() < end {
+            self.0.resize(end, 0);
+        }
+        self.0[column..end].fill(cell.rows);
+    }
+}
+
 impl Table {
+    /// Whether cells take several rows.
+    pub(super) fn has_tall_cells(&self) -> bool {
+        self.rows.iter().flatten().any(|cell| cell.rows > 1)
+    }
+
+    /// Column of each cell.
+    pub(super) fn places(&self) -> Vec<Vec<usize>> {
+        let mut taken = Taken::default();
+        let row = |row: &Vec<Cell>| {
+            let mut next = 0;
+            let place = |cell: &Cell| {
+                let column = taken.free(next);
+                taken.take(column, cell);
+                next = column + cell.span;
+                column
+            };
+            let places = row.iter().map(place).collect();
+            taken.next_row();
+            places
+        };
+        self.rows.iter().map(row).collect()
+    }
+
     /// Columns of the longest row.
     pub(super) fn columns(&self) -> usize {
+        if self.has_tall_cells() {
+            let places = self.places();
+            let cells = self.rows.iter().flatten().zip(places.iter().flatten());
+            return cells.map(|(cell, x)| x + cell.span).max().unwrap_or(1);
+        }
         let spans = |row: &Vec<Cell>| row.iter().map(|c| c.span).sum();
         self.rows.iter().map(spans).max().unwrap_or(1)
     }
 
-    /// Drops what goes over the largest number of columns. Returns whether it
-    /// dropped cells.
-    pub(super) fn limit_columns(&mut self) -> bool {
+    /// Drops what goes over the largest number of columns, and makes each cell stop
+    /// before the next ones and at the last row. Returns whether it dropped cells.
+    pub(super) fn limit(&mut self) -> bool {
         self.widths.truncate(MAX_COLUMNS);
         let mut dropped = false;
+        let mut taken = Taken::default();
+        let mut left = self.rows.len();
         for row in &mut self.rows {
-            let mut left = MAX_COLUMNS;
+            let mut next = 0;
             row.retain_mut(|cell| {
-                cell.span = cell.span.min(left);
-                left -= cell.span;
-                dropped |= cell.span == 0;
-                cell.span > 0
+                let column = taken.free(next);
+                let room = (column..MAX_COLUMNS).take_while(|x| taken.is_free(*x));
+                cell.span = room.take(cell.span).count();
+                cell.rows = cell.rows.clamp(1, left);
+                if cell.span == 0 {
+                    dropped = true;
+                    return false;
+                }
+                taken.take(column, cell);
+                next = column + cell.span;
+                true
             });
+            taken.next_row();
+            left -= 1;
         }
         dropped
+    }
+
+    /// Height of the rows, estimated. The last row of a tall cell makes room for it.
+    fn height(&self) -> f64 {
+        let mut heights = vec![0.0_f64; self.rows.len()];
+        let mut tall = Vec::new();
+        for (y, row) in self.rows.iter().enumerate() {
+            for cell in row {
+                let end = (y + cell.rows.max(1)).min(self.rows.len());
+                if end == y + 1 {
+                    heights[y] = heights[y].max(height(&cell.blocks));
+                } else {
+                    tall.push((end, y, height(&cell.blocks)));
+                }
+            }
+        }
+        tall.sort_by_key(|(end, ..)| *end);
+        for (end, y, needed) in tall {
+            let others: f64 = heights[y..end - 1].iter().sum();
+            heights[end - 1] = heights[end - 1].max(needed - others);
+        }
+        heights.iter().sum()
     }
 }
 
@@ -486,11 +581,7 @@ pub(super) fn height(blocks: &[Block]) -> f64 {
                 let space = par.style.above.unwrap_or(0.0) + par.style.below.unwrap_or(0.0);
                 line.max(image) + line * (lines - 1.0) + space + gaps
             }
-            Block::Table(table) => table
-                .rows
-                .iter()
-                .map(|row| row.iter().map(|c| height(&c.blocks)).fold(0.0, f64::max))
-                .sum(),
+            Block::Table(table) => table.height(),
             _ => 0.0,
         })
         .sum()
