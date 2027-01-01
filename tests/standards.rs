@@ -145,6 +145,7 @@ fn wrong_names_and_combinations_are_explained() {
             "a-2b,a-3b",
             "only one PDF/A standard, not PDF/A-2b and PDF/A-3b",
         ),
+        ("none,a-2b", "`none` cannot be combined with a standard"),
         ("a-4,ua-1", "PDF/A-4 and PDF/UA-1 need different versions"),
         ("a-1a,ua-1", "PDF/A-1a and PDF/UA-1 need different versions"),
     ] {
@@ -333,6 +334,19 @@ fn a_document_without_title_is_refused_for_accessibility() {
     );
     assert!(out.err.contains("# My title"), "{}", out.err);
     let out = folder.run("---\ntitle: T\n---\nText\n", &["--pdf-standard", "ua-1"]);
+    assert!(out.ok, "{}", out.err);
+}
+
+#[test]
+fn a_heading_made_of_an_image_needs_a_text() {
+    let folder = Folder::new();
+    let args = ["--pdf-standard", "ua-1"];
+    let out = folder.run("---\ntitle: T\n---\n# ![A](a.png)\n", &args);
+    assert!(!out.ok, "{}", out.err);
+    // The advice works.
+    let advice = "# ![](logo.png) My product";
+    assert!(out.err.contains(advice), "{}", out.err);
+    let out = folder.run(&format!("{}\n", advice.replace("logo", "a")), &args);
     assert!(out.ok, "{}", out.err);
 }
 

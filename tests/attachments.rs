@@ -163,7 +163,14 @@ fn a_name_is_never_code() {
 fn some_standards_refuse_files() {
     let home = Home::new();
     let setting = "attachments: data.csv";
-    for (standard, instead) in [("a-1b", "a-3b"), ("a-2a", "a-3b"), ("a-4", "a-4f")] {
+    for (standard, instead) in [
+        ("a-1b", "a-3b"),
+        ("a-1a", "a-3a"),
+        ("a-2b", "a-3b"),
+        ("a-2u", "a-3u"),
+        ("a-2a", "a-3a"),
+        ("a-4", "a-4f"),
+    ] {
         let out = home.run(setting, &["--pdf-standard", standard]);
         let expected = format!("use {instead} instead");
         assert!(!out.ok && out.err.contains(&expected), "{}", out.err);
