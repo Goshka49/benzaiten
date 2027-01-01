@@ -2,8 +2,8 @@
 
 use super::images::CHARTS;
 use super::model::{
-    height, Align, Block, Image, Par, ParStyle, Placed, Point, Run, Segment, Shape, Stroke, Table,
-    TableStyle,
+    height, Align, Block, Image, Par, ParStyle, Placed, Point, Role, Run, Segment, Shape, Stroke,
+    Table, TableStyle,
 };
 use super::xml::clean;
 
@@ -106,6 +106,19 @@ impl Inline {
             self.par.runs.push(Run::Placed(shape));
         }
     }
+}
+
+/// Characters kept from the text of a control.
+pub const MAX_VALUE: usize = 1000;
+
+/// Note about page numbers such as `i, ii, iii`.
+pub const NUMBER_FORMAT: &str = "the page numbers of the model have another format: they are \
+     written 1, 2, 3";
+
+/// Note about a field that shows the last text of a style, such as the current chapter.
+pub fn unknown_text(style: &str) -> String {
+    let style = clean(style);
+    format!("a field shows the text of the style \"{style}\" in each page: it is left out")
 }
 
 /// Place of something that cannot be drawn, with a note for the user.
@@ -254,9 +267,12 @@ pub fn known_shape(name: &str, side: f64) -> Option<Shape> {
 }
 
 /// Look of a table as its first cell shows it. `None` for a table without a
-/// second row, which is often there only to place its content.
+/// second row, or that lays out the cover: it is only there to place its content.
 pub fn table_look(table: &Table) -> Option<TableStyle> {
     let first = table.rows.first().filter(|_| table.rows.len() > 1)?;
+    if is_layout(table) {
+        return None;
+    }
     let first = first.first()?;
     let color = first.blocks.iter().find_map(|b| match b {
         Block::Par(par) => par.runs.iter().find_map(|r| match r {
@@ -270,6 +286,57 @@ pub fn table_look(table: &Table) -> Option<TableStyle> {
         header_text: color.filter(|_| first.fill.is_some()),
         border: first.strokes.iter().flatten().next().cloned(),
     })
+}
+
+/// Smallest size of a text that can be the title of a cover without its style.
+pub const LARGE: f64 = 16.0;
+
+pub fn has_drawing(block: &Block) -> bool {
+    match block {
+        Block::Placed(_) => true,
+        Block::Par(p) => p
+            .runs
+            .iter()
+            .any(|r| matches!(r, Run::Placed(_) | Run::Image(_))),
+        _ => false,
+    }
+}
+
+/// Whether a table places the content of a cover: it holds the title, or a drawing
+/// with a large text. One with headings is a part of the text.
+pub fn is_layout(table: &Table) -> bool {
+    #[derive(Default)]
+    struct Found {
+        title: bool,
+        drawing: bool,
+        large: bool,
+        heading: bool,
+    }
+    fn search(table: &Table, found: &mut Found) {
+        for block in table.rows.iter().flatten().flat_map(|cell| &cell.blocks) {
+            found.drawing |= has_drawing(block);
+            match block {
+                Block::Table(table) => search(table, found),
+                Block::Par(par) => {
+                    found.title |= par.role == Role::Title;
+                    found.heading |= matches!(par.role, Role::Heading(_) | Role::Contents);
+                    for run in &par.runs {
+                        match run {
+                            Run::Field(name, _) => found.title |= name == "title",
+                            Run::Text(text, style) if !text.trim().is_empty() => {
+                                found.large |= style.size.is_some_and(|size| size >= LARGE)
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut found = Found::default();
+    search(table, &mut found);
+    !found.heading && (found.title || (found.drawing && found.large))
 }
 
 /// Whether a table gives the look of those of the template.

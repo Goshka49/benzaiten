@@ -14,7 +14,7 @@ use super::formula;
 use super::images::Images;
 use super::lists::{label, symbols, Choice, List, MAX_LEVELS};
 use super::model::{
-    weight, Align, Block, Cell, Fill, Heading, Image, Item, Line, Model, Page, Par, ParStyle,
+    weight, Align, Block, Cell, Fill, Heading, Image, Item, Line, Lost, Model, Page, Par, ParStyle,
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::numbering::{indents, Numbering};
@@ -22,18 +22,19 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
-    line, style_work, table_look, valign, whole_image, Inline,
+    line, style_work, table_look, unknown_text, valign, whole_image, Inline, MAX_VALUE,
+    NUMBER_FORMAT,
 };
 use super::theme::Theme;
 use super::xml::{
-    attr, child, clean, find, font_name, font_size, hex, language, number, path, twips,
+    attr, child, clean, find, font_name, font_size, hex, language, measure, number, path, twips,
 };
 
 /// Drawing unit: 12700 per point.
 const EMU: f64 = 12700.0;
 
-/// Characters kept from the text of a control.
-const MAX_VALUE: usize = 1000;
+/// Note about an image that the file only names.
+const NO_FILE: &str = "an image of the model is not in its file: insert it in the model again";
 
 #[derive(Default, Clone)]
 struct Style {
@@ -312,9 +313,9 @@ fn par_style(node: Option<Node>) -> ParStyle {
     if let Some(spacing) = child(p, "spacing") {
         style.above = twips(attr(spacing, "before"));
         style.below = twips(attr(spacing, "after"));
-        style.line = number(attr(spacing, "line")).map(|v| match attr(spacing, "lineRule") {
-            Some("exact" | "atLeast") => Line::Exact(v / 20.0),
-            _ => Line::Times(v / 240.0),
+        style.line = twips(attr(spacing, "line")).map(|v| match attr(spacing, "lineRule") {
+            Some("exact" | "atLeast") => Line::Exact(v),
+            _ => Line::Times(v / 12.0),
         });
     }
     if let Some(ind) = child(p, "ind") {
@@ -381,6 +382,34 @@ fn field_name(instruction: &str) -> Option<String> {
     Some(name.to_string())
 }
 
+/// Style named by a field that shows a text of the page.
+fn named_style(instruction: &str) -> Option<String> {
+    let (name, rest) = instruction.trim().split_once(char::is_whitespace)?;
+    if !name.eq_ignore_ascii_case("STYLEREF") {
+        return None;
+    }
+    let style = match rest.trim_start().strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => rest.split_whitespace().find(|word| !word.starts_with('\\')),
+    };
+    Some(style.unwrap_or("").chars().take(100).collect())
+}
+
+/// Whether a field writes its number in letters or in Roman numerals.
+fn has_format(instruction: &str) -> bool {
+    let formats = instruction.split("\\*").skip(1);
+    let mut formats = formats.filter_map(|rest| rest.split_whitespace().next());
+    let formatted = [
+        "roman",
+        "alphabetic",
+        "ordinal",
+        "cardtext",
+        "ordtext",
+        "arabicdash",
+    ];
+    formats.any(|format| formatted.contains(&format.to_lowercase().as_str()))
+}
+
 /// Field shown by a content control.
 fn control_field(sdt: Node) -> Option<String> {
     let properties = child(sdt, "sdtPr")?;
@@ -431,13 +460,13 @@ impl Reader<'_> {
         };
         TextStyle {
             font: child(r, "rFonts").and_then(|n| self.font(n)),
-            size: number(child(r, "sz").and_then(|n| attr(n, "val")))
-                .and_then(|v| font_size(v / 2.0)),
+            size: measure(child(r, "sz").and_then(|n| attr(n, "val")), 2.0).and_then(font_size),
             color: child(r, "color").and_then(|n| attr(n, "val")).and_then(hex),
             bold: on(child(r, "b")),
             italic: on(child(r, "i")),
             underline: on(child(r, "u")),
             caps: on(child(r, "caps")),
+            small_caps: on(child(r, "smallCaps")),
             hidden: on(child(r, "vanish")),
         }
     }
@@ -736,6 +765,7 @@ impl Reader<'_> {
                 even,
                 valign: valign(child(*node, "vAlign").and_then(|n| attr(n, "val"))),
                 blocks: Vec::new(),
+                lost: lost(*node, sections.is_empty()),
             });
         }
         if sections.is_empty() {
@@ -1015,8 +1045,15 @@ impl Reader<'_> {
             "fldSimple" => {
                 let start = out.line.par.runs.len();
                 self.inline(node, rels, out);
-                if let Some(field) = attr(node, "instr").and_then(field_name) {
+                let instruction = attr(node, "instr").unwrap_or("");
+                if let Some(style) = self.other_style(instruction) {
+                    out.line.par.runs.truncate(start);
+                    out.line.note(unknown_text(&style));
+                } else if let Some(field) = field_name(instruction) {
                     replace_runs(&mut out.line.par.runs, start, &field);
+                    if field == "page" && has_format(instruction) {
+                        out.line.note(NUMBER_FORMAT.to_string());
+                    }
                 }
             }
             "hyperlink" | "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo" => {
@@ -1261,6 +1298,29 @@ impl Reader<'_> {
         stops.push(stop);
     }
 
+    /// Style whose text a field shows, unless it is the one of the title: what the
+    /// text of each page holds is not known here.
+    fn other_style(&mut self, instruction: &str) -> Option<String> {
+        let style = named_style(instruction)?;
+        // The field holds the name shown by Word, in its language. The identifier of
+        // the style comes from it.
+        let id = style.replace(' ', "");
+        let id = if self.styles.contains_key(&id) {
+            Some(id)
+        } else {
+            self.package.count(self.styles.len());
+            let name = style.to_lowercase();
+            let mut styles = self.styles.iter();
+            styles
+                .find(|(_, s)| s.name == name)
+                .map(|(id, _)| id.clone())
+        };
+        // A number is a level of heading.
+        let is_level = matches!(style.as_bytes(), [b'1'..=b'9']);
+        let is_title = !is_level && id.is_some_and(|id| self.role(&id) == Role::Title);
+        (!is_title).then_some(style)
+    }
+
     fn end_field(&mut self, field: OpenField, style: &TextStyle, out: &mut Text) {
         let runs = &mut out.line.par.runs;
         let instruction = field.text.trim();
@@ -1272,11 +1332,17 @@ impl Reader<'_> {
         let is_empty = runs.len() <= field.start;
         if name == "TOC" {
             out.line.par.role = Role::Contents;
+        } else if let Some(style) = self.other_style(instruction) {
+            runs.truncate(field.start);
+            out.line.note(unknown_text(&style));
         } else if let Some(name) = field_name(instruction) {
             if is_empty {
                 runs.push(Run::Text(String::new(), style.clone()));
             }
             replace_runs(runs, field.start, &name);
+            if name == "page" && has_format(instruction) {
+                out.line.note(NUMBER_FORMAT.to_string());
+            }
         } else if let Some(text) = field.form.filter(|_| is_empty) {
             out.push(&text, style);
         } else if name == "MACROBUTTON" && is_empty {
@@ -1457,6 +1523,10 @@ impl Reader<'_> {
                     _ => self.images.add(self.package, t),
                 });
                 let Some(file) = file else {
+                    // `Images` tells about those that it cannot read.
+                    if target.is_none() {
+                        out.push(left_out(NO_FILE, area));
+                    }
                     return;
                 };
                 let transform = path(node, &["spPr", "xfrm"]);
@@ -1648,6 +1718,8 @@ impl Reader<'_> {
                 .and_then(|p| path(p, &["tblCellMar", "left"]))
                 .and_then(|n| twips(attr(n, "w"))),
         };
+        // Row and place of the last cell of each column, which the next rows can extend.
+        let mut above: HashMap<usize, (usize, usize)> = HashMap::new();
         for (y, row) in rows.iter().enumerate() {
             let cells = inside(*row, "tc");
             let last = cells.len().saturating_sub(1);
@@ -1683,7 +1755,27 @@ impl Reader<'_> {
                 self.cell_left = outer + left;
                 let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
                 left += own.sum::<f64>();
+                let start = column;
                 column = column.saturating_add(span);
+                let merge = p.and_then(|p| child(p, "vMerge"));
+                if merge.is_some_and(|n| !matches!(attr(n, "val"), Some("restart"))) {
+                    let first = above.get(&start).and_then(|(from, x)| {
+                        let tall = table.rows.get_mut(*from)?.get_mut(*x)?;
+                        (tall.span == span && from + tall.rows == y).then_some(tall)
+                    });
+                    // The content of the next ones is not shown.
+                    if let Some(tall) = first {
+                        tall.rows += 1;
+                        let [_, _, bottom, _] = strokes;
+                        tall.strokes[2] = bottom;
+                        continue;
+                    }
+                }
+                if merge.is_some() {
+                    above.insert(start, (y, line.len()));
+                } else {
+                    above.remove(&start);
+                }
                 line.push(Cell {
                     blocks: self.nested(*cell, rels),
                     fill,
@@ -1693,6 +1785,7 @@ impl Reader<'_> {
                             .and_then(|n| attr(n, "val")),
                     ),
                     span,
+                    rows: 1,
                 });
             }
             self.cell_left = outer;
@@ -1834,6 +1927,24 @@ fn replace_text(blocks: &mut [Block], field: &str) {
             }
             _ => {}
         }
+    }
+}
+
+/// Settings of a section that have no place in the template.
+fn lost(section: Node, first: bool) -> Lost {
+    let borders = child(section, "pgBorders");
+    let mut borders = borders.into_iter().flat_map(|n| n.children());
+    let columns = child(section, "cols");
+    let count = number(columns.and_then(|n| attr(n, "num"))).unwrap_or(1.0);
+    let numbers = child(section, "pgNumType");
+    let start = number(numbers.and_then(|n| attr(n, "start")));
+    let format = numbers.and_then(|n| attr(n, "fmt"));
+    Lost {
+        borders: borders.any(|n| border(Some(n)).is_some()),
+        columns: count > 1.0,
+        number_format: format.is_some_and(|f| f != "decimal"),
+        // The numbers of the template start at 1 on the first page.
+        number_start: start.is_some_and(|start| !first || start != 1.0),
     }
 }
 

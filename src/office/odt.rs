@@ -13,14 +13,14 @@ use super::lists::{
     bullet, label, number as list_number, symbols, Choice, Level, List, Mark, MAX_LEVELS,
 };
 use super::model::{
-    height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Model, Page, Par, ParStyle,
+    height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Lost, Model, Page, Par, ParStyle,
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_STOPS, MAX_TABS};
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
-    style_work, table_look, valign, whole_image, Inline,
+    style_work, table_look, unknown_text, valign, whole_image, Inline, MAX_VALUE, NUMBER_FORMAT,
 };
 use super::xml::{attr, child, find, font_name, font_size, hex, language, length, number, path};
 
@@ -60,11 +60,15 @@ struct Style {
     master: Option<String>,
     list: Option<String>,
     level: Option<usize>,
+    /// Number of the page that starts with this style.
+    page_number: Option<usize>,
 }
 
 #[derive(Default)]
 struct Layout {
     page: Page,
+    /// The margins of its page were turned with it.
+    landscape: bool,
     /// Smallest height of the header and footer, with their distance to the
     /// text, then that distance alone.
     header: (f64, f64),
@@ -72,6 +76,7 @@ struct Layout {
     /// Color or image behind the pages.
     color: Option<String>,
     image: Option<String>,
+    lost: Lost,
 }
 
 struct Reader<'p, 'd, 'i> {
@@ -113,6 +118,8 @@ struct Reader<'p, 'd, 'i> {
     /// Texts of the notes of the last element, then of the current page.
     new_notes: Vec<Block>,
     page_notes: Vec<Block>,
+    /// Texts of the controls that give a setting.
+    values: Vec<(String, String)>,
 }
 
 pub fn read(package: &mut Package) -> Result<Model> {
@@ -162,6 +169,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
         cell_left: 0.0,
         new_notes: Vec::new(),
         page_notes: Vec::new(),
+        values: Vec::new(),
     };
     let fonts = reader.read_fonts(&[&styles, &content]);
     for (doc, scope) in [(&styles, Scope::Pages), (&content, Scope::Content)] {
@@ -224,6 +232,7 @@ pub fn read(package: &mut Package) -> Result<Model> {
     });
     model.table = reader.table.take().unwrap_or_default();
     model.sections = sections;
+    model.values = std::mem::take(&mut reader.values);
     model.watermark = reader.watermark.take();
     model.files = std::mem::take(&mut reader.images.files);
     model.files.extend(fonts);
@@ -378,7 +387,8 @@ fn par_style(node: Option<Node>) -> ParStyle {
     style
 }
 
-/// Page layout, always as a portrait page.
+/// Page layout, always as a portrait page. Its header and footer are not in the
+/// margins yet.
 fn read_layout(node: Node) -> Layout {
     let properties = child(node, "page-layout-properties");
     let p = properties.map(props).unwrap_or_default();
@@ -387,7 +397,15 @@ fn read_layout(node: Node) -> Layout {
     let mut width = get("page-width").unwrap_or(595.3);
     let mut height = get("page-height").unwrap_or(841.9);
     let mut margins = ["margin-top", "margin-right", "margin-bottom", "margin-left"].map(side);
-    if width > height {
+    // The borders are between the margins and the text.
+    let inside = ["top", "right", "bottom", "left"]
+        .map(|side| side_border(&p, side).map_or(0.0, |(width, _)| width));
+    for (margin, more) in margins.iter_mut().zip(inside.iter().zip(padding(&p))) {
+        *margin += more.0 + more.1;
+    }
+    let (header, footer) = (margins[0], margins[2]);
+    let landscape = width > height;
+    if landscape {
         (width, height) = (height, width);
         margins.rotate_right(1);
     }
@@ -404,9 +422,10 @@ fn read_layout(node: Node) -> Layout {
             width,
             height,
             margins,
-            header: margins[0],
-            footer: margins[2],
+            header,
+            footer,
         },
+        landscape,
         header: band("header-style", "margin-bottom").unwrap_or_default(),
         footer: band("footer-style", "margin-top").unwrap_or_default(),
         color: p.get("background-color").and_then(|v| hex(v)),
@@ -414,7 +433,23 @@ fn read_layout(node: Node) -> Layout {
             .and_then(|n| child(n, "background-image"))
             .and_then(|n| attr(n, "href"))
             .map(str::to_string),
+        lost: Lost {
+            borders: ["top", "right", "bottom", "left"]
+                .iter()
+                .any(|side| side_border(&p, side).is_some()),
+            columns: properties
+                .and_then(|n| child(n, "columns"))
+                .and_then(|n| number(attr(n, "column-count")))
+                .is_some_and(|count| count > 1.0),
+            number_format: p.get("num-format").is_some_and(|f| is_format(f)),
+            number_start: false,
+        },
     }
+}
+
+/// Format of numbers other than `1, 2, 3`.
+fn is_format(value: &str) -> bool {
+    !matches!(value, "1" | "")
 }
 
 impl<'d, 'i> Reader<'_, 'd, 'i> {
@@ -468,6 +503,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             italic: get("font-style").map(|v| v != "normal"),
             underline: get("text-underline-style").map(|v| v != "none"),
             caps: get("text-transform").map(|v| v == "uppercase"),
+            small_caps: get("font-variant").map(|v| v == "small-caps"),
             hidden: get("display").map(|v| v == "none"),
         }
     }
@@ -508,6 +544,9 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                         master: own("master-page-name").map(str::to_string),
                         list: own("list-style-name").map(str::to_string),
                         level: own("default-outline-level").and_then(|v| v.parse().ok()),
+                        page_number: (node.children())
+                            .find_map(|n| attr(n, "page-number"))
+                            .and_then(|v| v.parse().ok()),
                     };
                     self.styles
                         .insert((scope, family.to_string(), name.to_string()), style);
@@ -858,6 +897,9 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             .filter(|next| *next != master && self.masters.contains_key(*next))
             .map(str::to_string);
         let layout = attr(node, "page-layout-name").unwrap_or("");
+        let lost = self.layouts.get(layout).map(|l| l.lost.clone());
+        section.lost = lost.unwrap_or_default();
+        let landscape = self.layouts.get(layout).is_some_and(|l| l.landscape);
         let (mut page, header, footer, color, image) = match self.layouts.get(layout) {
             Some(l) => (
                 l.page.clone(),
@@ -887,6 +929,8 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
         let mut read = bands(self, &page, "");
         for (blocks, band, side) in [(&read[0], header, 0), (&read[1], footer, 2)] {
             if let Some(blocks) = blocks {
+                // The top of a landscape page is on the right of a portrait one.
+                let side = if landscape { side + 1 } else { side };
                 page.margins[side] += room(blocks, band);
             }
         }
@@ -981,6 +1025,13 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 self.push(Block::PageBreak);
             }
             opened = true;
+            let style = attr(node, "style-name").and_then(|name| self.get(family, name));
+            let number = style.and_then(|s| s.page_number);
+            let usual = if self.sections.len() == 1 { 1 } else { 0 };
+            if let Some(section) = self.sections.last_mut() {
+                // Older versions write 0 for a page that follows the others.
+                section.lost.number_start = number.is_some_and(|n| n > usual);
+            }
         }
         for block in self.block(node) {
             let breaks = matches!(block, Block::PageBreak | Block::SoftBreak);
@@ -1039,6 +1090,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             blocks: part.map_or(Vec::new(), |n| self.nested(n)),
             valign: "top",
             span: 1,
+            rows: 1,
             ..Default::default()
         });
         vec![Block::Table(Table {
@@ -1147,7 +1199,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 "content-control" | "ruby-text" | "note" | "s" | "tab" | "line-break" | "title"
                 | "subject" | "author-name" | "initial-creator" | "creator" | "date"
                 | "creation-date" | "modification-date" | "print-date" | "page-number"
-                | "page-count" | "user-defined" | "placeholder"
+                | "page-count" | "user-defined" | "placeholder" | "chapter" | "style-ref"
                     if hidden => {}
                 _ if hidden && is_drawing(node) => {}
                 "span" => {
@@ -1176,6 +1228,9 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                         self.inline(node, base, line);
                         continue;
                     };
+                    if !waiting {
+                        self.keep_value(&name, node);
+                    }
                     // The field takes the place and the style of the first
                     // text. Page breaks and drawings are kept.
                     let mut shown = Inline::default();
@@ -1253,8 +1308,32 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 "date" | "creation-date" | "modification-date" | "print-date" => {
                     line.par.runs.push(field("date"))
                 }
-                "page-number" => line.par.runs.push(field("page")),
+                "page-number" => {
+                    line.par.runs.push(field("page"));
+                    if attr(node, "num-format").is_some_and(is_format) {
+                        line.note(NUMBER_FORMAT.to_string());
+                    }
+                }
                 "page-count" => line.par.runs.push(field("pages")),
+                "chapter" => {
+                    line.note("a field shows the current chapter: it is left out".to_string())
+                }
+                "style-ref" => {
+                    let shown: String = attr(node, "ref-name")
+                        .unwrap_or("")
+                        .chars()
+                        .take(100)
+                        .collect();
+                    let name = shown.replace(' ', "_20_");
+                    if !self.count_style("paragraph", &name) {
+                        return;
+                    }
+                    if self.role(node, &name) == Role::Title {
+                        line.par.runs.push(field("title"));
+                    } else {
+                        line.note(unknown_text(&shown));
+                    }
+                }
                 "user-defined" | "placeholder" => {
                     let label = if is(node, "user-defined") {
                         attr(node, "name")
@@ -1271,6 +1350,21 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 _ => self.inline(node, base, line),
             }
         }
+    }
+
+    /// Keeps the text of a control that gives a setting.
+    fn keep_value(&mut self, field: &str, control: Node) {
+        if self.values.iter().any(|(name, _)| name == field) {
+            return;
+        }
+        let text: String = control
+            .descendants()
+            .filter(|n| n.is_text())
+            .filter_map(|n| n.text())
+            .flat_map(str::chars)
+            .take(MAX_VALUE)
+            .collect();
+        self.values.push((field.to_string(), text));
     }
 
     /// Reads a drawing, and adds it to the page or to the paragraph.
@@ -1697,9 +1791,11 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             let (mut column, mut left, outer) = (0usize, 0.0, self.cell_left);
             for cell in row.children().filter(|n| is(*n, "table-cell")) {
                 let style = self.props("table-cell", attr(cell, "style-name"));
-                let span = number(attr(cell, "number-columns-spanned"))
-                    .map_or(1, |v| v as usize)
-                    .max(1);
+                let spanned = |key| {
+                    let count = number(attr(cell, key));
+                    count.map_or(1, |v| v as usize).max(1)
+                };
+                let span = spanned("number-columns-spanned");
                 self.cell_left = outer + left;
                 let own = table.widths.iter().skip(column).take(span.min(MAX_COLUMNS));
                 left += own.sum::<f64>();
@@ -1713,6 +1809,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                     strokes: ["top", "right", "bottom", "left"].map(|s| side_border(&style, s)),
                     valign: valign(style.get("vertical-align").map(String::as_str)),
                     span,
+                    rows: spanned("number-rows-spanned"),
                 });
             }
             self.cell_left = outer;
