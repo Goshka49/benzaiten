@@ -13,7 +13,7 @@ use std::time::Instant;
 use hayro_svg::hayro_interpret::hayro_syntax::object::{
     Array, Dict, FromBytes, MaybeRef, ObjRef, Object, ObjectIdentifier, Stream,
 };
-use hayro_svg::hayro_interpret::hayro_syntax::{Filter, LoadPdfError, Pdf};
+use hayro_svg::hayro_interpret::hayro_syntax::{DecryptionError, Filter, LoadPdfError, Pdf};
 use typst::foundations::Bytes;
 
 use super::nesting::{is_deep, is_deep_file};
@@ -48,7 +48,10 @@ pub(super) fn check(data: &Bytes, end: Instant) -> Result<(), Problem> {
     file.unpack()?;
     file.check_circles()?;
     file.count_pages()?;
-    let pdf = Pdf::new(Arc::new(data.clone())).map_err(|_| Problem::Broken)?;
+    let pdf = Pdf::new(Arc::new(data.clone())).map_err(|error| match error {
+        LoadPdfError::Decryption(DecryptionError::PasswordProtected) => Problem::Locked,
+        _ => Problem::Broken,
+    })?;
     check_content(&pdf, end)
 }
 

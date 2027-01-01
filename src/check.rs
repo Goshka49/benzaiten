@@ -43,6 +43,8 @@ pub(crate) enum Problem {
     Circle,
     /// It is not valid. The libraries refuse it too, and nothing happens.
     Broken,
+    /// It opens with a password.
+    Locked,
 }
 
 impl Problem {
@@ -50,6 +52,7 @@ impl Problem {
         match self {
             Self::TooLarge => TOO_LARGE,
             Self::Circle | Self::Broken => UNREADABLE,
+            Self::Locked => "PDF protected by a password",
         }
     }
 }
