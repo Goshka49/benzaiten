@@ -880,7 +880,8 @@ fn long_lines_of_wide_characters_or_tabs_go_to_landscape() {
     for (wide, fits) in [
         ("日本語の文".repeat(12), "日本語の文".repeat(9)),
         ("한국어".repeat(20), "한국어".repeat(15)),
-        ("😀".repeat(60), "😀".repeat(40)),
+        // The emoji of Windows are wider than the others.
+        ("😀".repeat(60), "😀".repeat(30)),
         (
             format!("{}a = 1", "\t".repeat(44)),
             format!("{}a = 1", "\t".repeat(38)),
