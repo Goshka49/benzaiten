@@ -24,6 +24,31 @@ pub(super) struct Target {
     pub(super) text: String,
 }
 
+/// Label of the title of the document, once it is out of the text: no element has it.
+pub(super) const TITLE: &str = "\0title";
+
+/// Targets of the links to a title that is out of the text.
+pub(super) fn title_targets(heading: &[Item], title: &str) -> HashMap<String, Target> {
+    let mut name = String::new();
+    let mut names = Vec::new();
+    for (event, _) in heading {
+        match event {
+            Event::Anchor(anchor) => names.push(anchor.clone()),
+            Event::Text(t) | Event::Code(t) | Event::Math { latex: t, .. } => name.push_str(t),
+            Event::Cite(citation) => name.push_str(&citation.source),
+            _ => {}
+        }
+    }
+    names.extend(heading_name(&name, &mut HashMap::new()));
+    names.extend(other_names(&name, &mut HashMap::new()));
+    let target = Target {
+        label: TITLE.to_string(),
+        text: title.split_whitespace().collect::<Vec<_>>().join(" "),
+    };
+    let targets = names.into_iter().map(|name| (name, target.clone()));
+    targets.collect()
+}
+
 /// Names that the links lead to.
 #[derive(Default)]
 pub(super) struct Wanted {

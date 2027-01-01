@@ -1109,3 +1109,23 @@ fn a_pattern_is_read_once() {
     }
     assert!(source.contains("regex("));
 }
+
+#[test]
+fn a_file_in_another_encoding_gives_an_advice() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("doc.md");
+    let error = |args: &Args| prepare(args).err().map(|e| format!("{e:#}")).unwrap();
+    let args = test_args(&doc, Path::new("unused.pdf"), None);
+    for (name, text) in [
+        ("doc.md", b"Caf\xe9".as_slice()),
+        ("benzaiten.yaml", b"title: Caf\xe9"),
+    ] {
+        std::fs::write(&doc, "text").unwrap();
+        std::fs::write(dir.path().join(name), text).unwrap();
+        let e = error(&args);
+        assert!(
+            e.contains(name) && e.contains("is not UTF-8 text: save it"),
+            "{e}"
+        );
+    }
+}

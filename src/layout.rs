@@ -14,6 +14,8 @@ use typst::syntax::{parse, parse_code, SyntaxKind, SyntaxNode};
 use typst::utils::PicoStr;
 use typst_layout::PagedDocument;
 
+use crate::bibliography::Look;
+
 /// What a probe tells: the room taken by a block, or whether a reference or a
 /// list shows something.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,6 +36,63 @@ pub struct BlockLayout {
     pub cuts: Vec<usize>,
     /// Table whose columns are too narrow to show any text.
     pub unfit: bool,
+}
+
+impl BlockLayout {
+    /// Block that could not be measured. In one piece, it could leave the page: the rows
+    /// of a table would be written on top of each other.
+    pub fn unknown() -> Self {
+        Self {
+            tall: true,
+            tall_landscape: true,
+            ..Self::default()
+        }
+    }
+}
+
+/// Measures `probes`, and again in smaller groups when one of them stops the
+/// compilation: the others must not lose their layout. `run` gives nothing then.
+pub fn measure_each(
+    probes: &[usize],
+    mut run: impl FnMut(&[usize]) -> Option<Vec<BlockLayout>>,
+) -> Vec<(usize, BlockLayout)> {
+    /// Compilations after the first one: enough to find a few wrong probes. Each one
+    /// takes the time of the document.
+    const MAX_RETRIES: usize = 8;
+    let mut found = Vec::new();
+    let mut groups = std::collections::VecDeque::from([probes]);
+    let mut runs = 0;
+    while let Some(group) = groups.pop_front() {
+        let layouts = if runs <= MAX_RETRIES {
+            run(group)
+        } else {
+            None
+        };
+        // The document itself can be wrong, which its last compilation tells.
+        if runs == 0 && layouts.is_none() && group.len() > 1 && run(&[]).is_none() {
+            runs = MAX_RETRIES;
+        }
+        runs += 1;
+        if layouts.is_none() && group.len() > 1 && runs <= MAX_RETRIES {
+            let (start, end) = group.split_at(group.len() / 2);
+            groups.extend([start, end]);
+            continue;
+        }
+        let layouts = layouts.unwrap_or_default().into_iter();
+        let layouts = layouts.chain(std::iter::repeat_with(BlockLayout::unknown));
+        found.extend(group.iter().copied().zip(layouts));
+    }
+    found
+}
+
+/// Name of a look for `benzaiten-cited`.
+pub fn look_name(look: Look) -> &'static str {
+    match look {
+        Look::Mark => "mark",
+        Look::Text => "text",
+        Look::Author => "author",
+        Look::Note => "note",
+    }
 }
 
 const LABEL: &str = "benzaiten-layout";
@@ -61,11 +120,15 @@ const HELPERS: &str = r#"
   let (lw, lh) = (page.height - sides, page.width - ends)
   let height(content, w) = measure(content, width: w).height
   // A code block is too wide if its lines wrap: only the longest one counts,
-  // unless the code of the user changes the look of some lines.
-  let code-probe(content) = {
+  // unless the code of the user changes the look of some lines. `longest` holds it if
+  // the number of its characters does not tell it.
+  let code-probe(content, longest: none) = {
     if benzaiten-plain {
-      let longest(a, b) = if b.len() > a.len() { b } else { a }
-      content = raw(block: true, content.text.split("\n").fold("", longest))
+      if longest == none {
+        let longer(a, b) = if b.len() > a.len() { b } else { a }
+        longest = content.text.split("\n").fold("", longer)
+      }
+      content = raw(block: true, longest)
     }
     let wrapped = height(content, w)
     (wrapped > height(content, 100 * w) + 0.1pt, false, false)
@@ -159,8 +222,13 @@ pub fn groups<T>(probes: &[T], size: impl Fn(&T) -> usize) -> Vec<&[T]> {
 
 /// Markup that measures blocks, appended to the document or `alone`. `plain`
 /// tells that only the program decides of their look: what cannot change the
-/// result is then not measured.
-pub fn probe_markup<'p>(probes: impl Iterator<Item = &'p str>, plain: bool, alone: bool) -> String {
+/// result is then not measured. `look` is the one of the citations, if there can be some.
+pub fn probe_markup<'p>(
+    probes: impl Iterator<Item = &'p str>,
+    plain: bool,
+    alone: bool,
+    look: Option<Look>,
+) -> String {
     // Typst lays out several pages at the same time, but not the blocks of one. It
     // only reads the content of a block, where a table is in the document too, with
     // its page.
@@ -173,12 +241,16 @@ pub fn probe_markup<'p>(probes: impl Iterator<Item = &'p str>, plain: bool, alon
     } else {
         ("", "#(", ")")
     };
+    // The rules of this place are also those of what is measured.
+    let cited = look.map_or_else(String::new, |look| {
+        format!("#show cite: benzaiten-cited(\"{}\")\n", look_name(look))
+    });
     let calls = probes.map(|probe| {
         let run = format!("(table-probe, code-probe, missing-probe, w, lw) => {probe}");
         format!("{start}benzaiten-probe({run}){end}\n\n")
     });
     format!(
-        "\n\n#let benzaiten-plain = {plain}\n#let benzaiten-alone = {alone}\n{page}{HELPERS}\n{}",
+        "\n\n#let benzaiten-plain = {plain}\n#let benzaiten-alone = {alone}\n{page}{cited}{HELPERS}\n{}",
         calls.collect::<String>()
     )
 }
@@ -351,7 +423,7 @@ pub fn read(doc: &PagedDocument) -> Vec<BlockLayout> {
                     cuts: b.as_slice().get(5).map(numbers).unwrap_or_default(),
                     unfit: flag(b.as_slice().get(6)),
                 },
-                _ => BlockLayout::default(),
+                _ => BlockLayout::unknown(),
             },
         )
         .collect()
@@ -394,6 +466,42 @@ mod tests {
         assert_eq!(found.len(), 4);
         // Larger than a group, alone.
         assert_eq!(found[1], [40_000]);
+    }
+
+    #[test]
+    fn a_wrong_probe_does_not_spoil_the_others() {
+        let all: Vec<usize> = (0..64).collect();
+        let wide = BlockLayout {
+            wide: true,
+            ..Default::default()
+        };
+        let measure = |wrong: &[usize]| {
+            let mut runs = 0;
+            let found = measure_each(&all, |group| {
+                runs += 1;
+                let fails = group.iter().any(|i| wrong.contains(i));
+                (!fails).then(|| vec![wide.clone(); group.len()])
+            });
+            assert_eq!(found.len(), all.len());
+            let (known, unknown): (Vec<_>, Vec<_>) =
+                found.into_iter().partition(|(_, layout)| *layout == wide);
+            assert!(unknown.iter().all(|(_, e)| *e == BlockLayout::unknown()));
+            assert!(wrong.iter().all(|i| unknown.iter().any(|(j, _)| i == j)));
+            (known.len(), runs)
+        };
+        assert_eq!(measure(&[]), (64, 1));
+        let (known, runs) = measure(&[40]);
+        assert!(known >= 60 && runs <= 10, "{known} {runs}");
+        // The time has a limit, whatever the number of wrong probes.
+        let (_, runs) = measure(&all);
+        assert!(runs <= 10, "{runs}");
+        // The document itself is wrong: once more, without a probe.
+        let mut runs = 0;
+        let found = measure_each(&all, |_| {
+            runs += 1;
+            None
+        });
+        assert_eq!((found.len(), runs), (64, 2));
     }
 
     #[test]
