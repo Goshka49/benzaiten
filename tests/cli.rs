@@ -288,6 +288,37 @@ fn a_link_does_not_choose_the_file_to_replace() {
 }
 
 #[test]
+fn a_missing_folder_is_told_before_the_conversion() {
+    let folder = Folder::new(&[("a.md", "![](missing.png)\n"), ("file", "x")]);
+    folder.refuses(&["a.md", "-o", "no/a.pdf"], "does not exist: no");
+    folder.refuses(&["a.md", "-o", "no/a.pdf", "--watch"], "does not exist: no");
+    folder.refuses(&["a.md", "-o", "file/a.pdf"], "not a folder: file");
+    let out = folder.run(&["a.md", "-o", "no/a.pdf"]);
+    assert!(!out.err.contains("missing.png"), "{}", out.err);
+    // Nothing is written there, or the folder is created.
+    let out = folder.run(&["a.md", "-o", "no/a.pdf", "--dry-run"]);
+    assert_eq!(out.code, Some(0), "{}", out.err);
+    let out = folder.run(&["a.md", "-o", "new/sub/"]);
+    assert!(out.code == Some(0) && folder.is_pdf("new/sub/a.pdf"));
+    // The input matters first.
+    folder.refuses(&["no/a.md"], "input file does not exist");
+}
+
+#[test]
+fn a_folder_is_not_an_input() {
+    let folder = Folder::new(&[("docs/a.md", "A\n"), ("b.md", "B\n")]);
+    let message = format!("is a folder: give its files, such as `{}`", {
+        Path::new("docs").join("*.md").display()
+    });
+    folder.refuses(&["docs"], &message);
+    folder.refuses(&["docs", "b.md", "--merge"], &message);
+    folder.refuses(&["."], "is a folder: give its files");
+    // The others are converted.
+    let out = folder.run(&["docs", "b.md"]);
+    assert!(out.code == Some(1) && folder.is_pdf("b.pdf"), "{}", out.err);
+}
+
+#[test]
 fn a_failure_does_not_stop_the_other_files() {
     let folder = Folder::new(&[
         ("a.md", "![](none.png)\n"),

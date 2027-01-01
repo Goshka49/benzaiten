@@ -80,7 +80,12 @@ impl Standards {
                     "{}: {} does not accept attached files: use {} instead",
                     attachments::KEY,
                     full_name(name),
-                    if *name == "a-4" { "a-4f" } else { "a-3b" }
+                    match *name {
+                        "a-4" => "a-4f",
+                        "a-1a" | "a-2a" => "a-3a",
+                        "a-2u" => "a-3u",
+                        _ => "a-3b",
+                    }
                 );
             }
         }
@@ -143,6 +148,9 @@ fn read_names(written: &[&str]) -> Result<Vec<&'static str>> {
         if only.eq_ignore_ascii_case("none") {
             return Ok(names);
         }
+    }
+    if parts.iter().any(|part| part.eq_ignore_ascii_case("none")) {
+        bail!("`none` cannot be combined with a standard: write it alone, or remove it");
     }
     for part in parts {
         let name = read_name(part)?;
@@ -351,7 +359,7 @@ const MESSAGES: &[(&str, &str, &[&str])] = &[
     (
         "document contains an attached file",
         "this standard does not accept attached files",
-        &["use a-3b instead"],
+        &["use a-3b instead (a-3a for a-1a or a-2a, a-3u for a-2u, a-4f for a-4)"],
     ),
     (
         "the first heading must be of level 1",
@@ -366,7 +374,7 @@ const MESSAGES: &[(&str, &str, &[&str])] = &[
     (
         "heading title is empty",
         "this heading has no text",
-        &["write its text, or a text for its image: # ![My product](logo.png)"],
+        &["write a text in it, beside its image if it has one: # ![](logo.png) My product"],
     ),
     (
         "heading title could not be determined",

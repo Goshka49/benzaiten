@@ -1,7 +1,7 @@
 //! Compiles Typst source to PDF with the typst, typst-pdf and typst-kit crates.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,19 +31,25 @@ use crate::template::{embedded_fonts, Template};
 use crate::watch::{self, Stamps};
 use crate::{pdf_image, remote};
 
+/// Fonts of the program.
+pub(crate) fn own_fonts() -> FontStore {
+    let mut fonts = FontStore::new();
+    for data in embedded_fonts() {
+        for font in Font::iter(Bytes::new(data)) {
+            let info: FontInfo = font.info().clone();
+            fonts.push((font, info));
+        }
+    }
+    fonts.extend(embedded());
+    fonts
+}
+
 /// Fonts of the program and of the system. They are the same for all the
 /// documents, and searching the system takes time: this is done once.
-fn shared_fonts() -> &'static FontStore {
+pub(crate) fn shared_fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();
     FONTS.get_or_init(|| {
-        let mut fonts = FontStore::new();
-        for data in embedded_fonts() {
-            for font in Font::iter(Bytes::new(data)) {
-                let info: FontInfo = font.info().clone();
-                fonts.push((font, info));
-            }
-        }
-        fonts.extend(embedded());
+        let mut fonts = own_fonts();
         fonts.extend(system().filter(|(_, info)| !is_last_resort(info)));
         fonts
     })
@@ -65,8 +71,7 @@ impl FontSource for SharedFont {
 }
 
 /// Minimal Typst world: one main source file (`main.typ`), the local file
-/// system for images and includes, and embedded and system fonts. Files are
-/// read again on demand to locate diagnostics.
+/// system for images and includes, and embedded and system fonts.
 struct MdWorld {
     source: Source,
     access: Access,
@@ -78,6 +83,28 @@ struct MdWorld {
     /// The same with those that are missing, as they were before. Typst reads some of
     /// them in other threads.
     looked: Mutex<Stamps>,
+    /// Files and code already given to Typst, which asks for an image at each of its
+    /// uses. A world is for one compilation: the next one reads them again.
+    files: Kept<Bytes>,
+    sources: Kept<Source>,
+}
+
+type Kept<T> = Mutex<HashMap<FileId, FileResult<T>>>;
+
+/// Result of `read` for a file, read once.
+fn once<T: Clone>(
+    kept: &Kept<T>,
+    id: FileId,
+    read: impl FnOnce() -> FileResult<T>,
+) -> FileResult<T> {
+    let kept = || kept.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(known) = kept().get(&id) {
+        return known.clone();
+    }
+    // The others do not wait for a large file. When two threads read the same one, the
+    // first copy stays.
+    let result = read();
+    kept().entry(id).or_insert(result).clone()
 }
 
 impl MdWorld {
@@ -98,6 +125,8 @@ impl MdWorld {
             library: LazyHash::new(Library::default()),
             used: Mutex::default(),
             looked: Mutex::default(),
+            files: Mutex::default(),
+            sources: Mutex::default(),
         }
     }
 
@@ -170,6 +199,22 @@ impl MdWorld {
         }
     }
 
+    /// File that Typst can show, or attach.
+    fn checked_file(&self, id: FileId) -> FileResult<Bytes> {
+        let path = id.get().vpath().get_with_slash();
+        if let Some(attached) = path.strip_prefix(attachments::root()) {
+            let path = VirtualPath::new(attached).map_err(|_| FileError::AccessDenied)?;
+            return self.read(RootedPath::new(VirtualRoot::Project, path).intern());
+        }
+        let data = self.read(id)?;
+        // The code of a template can show any file. The library tells what is wrong
+        // with those that are only damaged.
+        match check::file(path, &data) {
+            Ok(()) | Err(check::Problem::Broken) => Ok(data),
+            Err(problem) => Err(FileError::Other(Some(problem.message().into()))),
+        }
+    }
+
     fn read_text(&self, id: FileId) -> FileResult<String> {
         let data = self.read(id)?;
         let text = std::str::from_utf8(&data).map_err(|_| FileError::InvalidUtf8)?;
@@ -195,22 +240,13 @@ impl World for MdWorld {
             return Ok(self.source.clone());
         }
         // Included or imported files (#include, #import).
-        Ok(Source::new(id, self.read_text(id)?))
+        once(&self.sources, id, || {
+            Ok(Source::new(id, self.read_text(id)?))
+        })
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        let path = id.get().vpath().get_with_slash();
-        if let Some(attached) = path.strip_prefix(attachments::root()) {
-            let path = VirtualPath::new(attached).map_err(|_| FileError::AccessDenied)?;
-            return self.read(RootedPath::new(VirtualRoot::Project, path).intern());
-        }
-        let data = self.read(id)?;
-        // The code of a template can show any file. The library tells what is wrong
-        // with those that are only damaged.
-        match check::file(path, &data) {
-            Ok(()) | Err(check::Problem::Broken) => Ok(data),
-            Err(problem) => Err(FileError::Other(Some(problem.message().into()))),
-        }
+        once(&self.files, id, || self.checked_file(id))
     }
 
     fn font(&self, index: usize) -> Option<Font> {
@@ -645,6 +681,39 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let doc = compile_doc("= Bonjour", &Access::new(dir.path()), &Template::default()).unwrap();
         assert_eq!(doc.pages().len(), 1);
+    }
+
+    #[test]
+    fn a_file_is_read_once_in_a_compilation() {
+        let dir = tempfile::tempdir().unwrap();
+        let world = || compiler(dir.path(), "", &[]).world;
+        let id = |name: &str| {
+            let path = VirtualPath::new(name).unwrap();
+            RootedPath::new(VirtualRoot::Project, path).intern()
+        };
+        for name in ["a.txt", "a.typ"] {
+            std::fs::write(dir.path().join(name), "One").unwrap();
+        }
+        let first = world();
+        let data = first.file(id("a.txt")).unwrap();
+        let attached = format!("{}/a.txt", attachments::root());
+        assert_eq!(first.file(id(&attached)).unwrap(), data);
+        assert_eq!(first.source(id("a.typ")).unwrap().text(), "One");
+        assert!(first.file(id("b.txt")).is_err());
+        for name in ["a.txt", "a.typ", "b.txt"] {
+            std::fs::write(dir.path().join(name), "Two").unwrap();
+        }
+        // The same copy, and not only the same content.
+        let again = first.file(id("a.txt")).unwrap();
+        assert_eq!(again.as_ptr(), data.as_ptr());
+        assert_eq!(first.source(id("a.typ")).unwrap().text(), "One");
+        assert!(first.file(id("b.txt")).is_err());
+        assert_eq!(first.used.lock().unwrap().len(), 2);
+        // The next one, for `--watch`.
+        let next = world();
+        assert_eq!(next.file(id("a.txt")).unwrap().as_slice(), b"Two");
+        assert_eq!(next.source(id("a.typ")).unwrap().text(), "Two");
+        assert!(next.file(id("b.txt")).is_ok());
     }
 
     #[test]

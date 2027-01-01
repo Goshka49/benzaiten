@@ -10,7 +10,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use typst::syntax::{ast, parse, SyntaxNode};
 
 use crate::access::{normalize, Access, Refusal};
@@ -65,6 +65,17 @@ pub struct Place {
 impl Place {
     /// Canonical path of a file named by the settings.
     fn file(&self, path: &str) -> Result<PathBuf> {
+        let found = self.find(path);
+        if found.is_ok() {
+            return found;
+        }
+        // The name on the disk can have its accents in another form.
+        let others = disk::other_forms(path);
+        let other = others.iter().find_map(|path| self.find(path).ok());
+        other.map_or(found, Ok)
+    }
+
+    fn find(&self, path: &str) -> Result<PathBuf> {
         let full = self.dir.join(path);
         let found = match &self.origin {
             Origin::Limited(access) => access.resolve(&full),
@@ -310,9 +321,8 @@ fn picture(path: &str, opts: &ConvertOptions) -> Result<String> {
     let source = disk::virtual_path(Path::new(path));
     // Typst refuses the others.
     if let Ok(file) = opts.access.resolve(Path::new(path)) {
-        if let Err(problem) = check_image(&source, &file, &opts.access) {
-            bail!("{problem}: {path}");
-        }
+        return check_image(&source, &file, &opts.access)
+            .map_err(|problem| anyhow!("{problem}: {path}"));
     }
     Ok(source)
 }

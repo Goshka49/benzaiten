@@ -15,12 +15,11 @@ use merman::{MermaidConfig, OperationControl, RenderError, RenderOutput, RenderR
 use typst::foundations::Bytes;
 use typst::text::{Font, FontStyle, FontVariant, FontWeight};
 use typst::visualize::{Color, SvgImage};
-use typst_kit::fonts::{embedded, system, FontStore};
+use typst_kit::fonts::FontStore;
 
-use crate::compile::substitute;
+use crate::compile::{own_fonts, shared_fonts, substitute};
 use crate::meta::{Metadata, Value};
 use crate::settings::{self, Kind};
-use crate::template::embedded_fonts;
 
 /// What the `mermaid` setting accepts.
 pub const KIND: Kind = Kind::OrFlag(&Kind::Group(&[
@@ -943,25 +942,7 @@ impl Faces {
     /// First of the fonts that is known, or the default one.
     fn find(names: &[String]) -> Self {
         static OWN: OnceLock<FontStore> = OnceLock::new();
-        static SYSTEM: OnceLock<FontStore> = OnceLock::new();
-        let own = OWN.get_or_init(|| {
-            let mut fonts = FontStore::new();
-            let data = embedded_fonts().flat_map(|data| Font::iter(Bytes::new(data)));
-            fonts.extend(data.map(|font| {
-                let info = font.info().clone();
-                (font, info)
-            }));
-            fonts.extend(embedded());
-            fonts
-        });
-        // Searching the system takes time.
-        let installed = || {
-            SYSTEM.get_or_init(|| {
-                let mut fonts = FontStore::new();
-                fonts.extend(system());
-                fonts
-            })
-        };
+        let own = OWN.get_or_init(own_fonts);
         let known =
             |fonts: &FontStore, name: &str| fonts.book().contains_family(&name.to_lowercase());
         for name in names {
@@ -972,8 +953,9 @@ impl Faces {
                 if known(own, name) {
                     return Self::load(own, name);
                 }
-                if known(installed(), name) {
-                    return Self::load(installed(), name);
+                // Searching the system takes time: only when the program does not have it.
+                if known(shared_fonts(), name) {
+                    return Self::load(shared_fonts(), name);
                 }
             }
         }

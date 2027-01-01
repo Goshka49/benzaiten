@@ -924,6 +924,83 @@ fn the_other_places_of_an_image_are_checked() {
     }
 }
 
+/// Photo of one color in this format.
+fn photo(format: image::ImageFormat, color: [u8; 3]) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let image = image::RgbImage::from_pixel(40, 30, image::Rgb(color));
+    image.write_to(&mut out, format).unwrap();
+    out.into_inner()
+}
+
+#[test]
+fn a_photo_with_the_extension_of_another_format_is_shown() {
+    use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("in")).unwrap();
+    for (name, format) in [
+        ("a.jpg", Png),
+        ("b.png", Jpeg),
+        ("c.jpeg", WebP),
+        ("d.webp", Gif),
+    ] {
+        // Three images: a PDF keeps one copy of those that are the same.
+        for (i, name) in [name.to_string(), format!("2{name}"), format!("in/{name}")]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(at(name), photo(format, [i as u8 * 90, 9, 9])).unwrap();
+        }
+        let md = format!(
+            "---\ntemplate: report\nlogo: {name}\ncover: {name}\nlast-page: {name}\n\
+             footer: '![f]({name})'\n---\n# T\n\n![a](2{name})\n\nText ![a](in/{name}) \
+             <img src=\"{name}\" width=\"50\">\n\n![a]({name} \"Caption\")\n"
+        );
+        let (done, log) = convert(dir.path(), &md, &["--strict"]);
+        assert!(done, "{name}: {log}");
+        let pdf = std::fs::read(at("doc.pdf")).unwrap();
+        let images = pdf.windows(14).filter(|part| part == b"/Subtype/Image");
+        // Some have their transparency in another one.
+        assert!(images.count() >= 3, "{name}");
+    }
+}
+
+#[test]
+fn a_wrong_extension_hides_nothing() {
+    const SVG: &str = "this file is an SVG image, rename it to end with .svg";
+    left_out("a.jpg", &plain_png(40_000), TOO_LARGE);
+    left_out("a.png", svg("<rect width='9' height='9'/>").as_bytes(), SVG);
+    left_out("a.jpg", many(40).as_bytes(), SVG);
+    left_out(
+        "a.webp",
+        &one_page("", &[]),
+        "this file is a PDF, rename it to end with .pdf",
+    );
+    left_out(
+        "a.svg",
+        &photo(image::ImageFormat::Png, [9; 3]),
+        "this file is a PNG image, rename it to end with .png",
+    );
+    // A photo that is damaged.
+    let png = photo(image::ImageFormat::Png, [9; 3]);
+    left_out("a.jpg", &png[..40], UNREADABLE);
+}
+
+#[test]
+fn a_pdf_file_with_a_password_is_named_so() {
+    let objects = [
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] >>",
+    ];
+    let open = locked(&objects);
+    shown("a.pdf", &open);
+    // What tells that a password is right.
+    let at = open.windows(4).position(|part| part == b"/U <").unwrap() + 4;
+    let mut closed = open;
+    closed[at..at + 8].copy_from_slice(b"00000000");
+    left_out("a.pdf", &closed, "PDF protected by a password");
+}
+
 /// A user can copy the advice of a message in a terminal.
 #[cfg(unix)]
 #[test]
