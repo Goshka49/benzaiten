@@ -22,6 +22,9 @@ See also the [formulas](math.md), the [diagrams](diagrams.md), the [references t
 and tables](references.md) and the [remote images](remote-images.md), which are not
 downloaded unless you ask for it.
 
+A link to the title of the document leads to its first page when the template takes the
+title out of the text.
+
 ## Alerts
 
 ```markdown

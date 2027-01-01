@@ -146,6 +146,8 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
         names.push(found);
     }
 
+    let titles = parts.iter_mut().map(|part| &mut part.title_targets);
+    let titles: Vec<HashMap<String, Target>> = titles.map(std::mem::take).collect();
     let mut results = Vec::new();
     let mut start = 0;
     for (current, (part, chapter)) in parts.into_iter().zip(chapters).enumerate() {
@@ -158,6 +160,11 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
                         .get(&name)
                         .or_else(|| names.iter().find_map(|names| names.get(&name))),
                 };
+                // Other headings with this name were always found first.
+                let target = target.or_else(|| match place {
+                    Some(place) => titles[place].get(&name),
+                    None => titles.iter().find_map(|titles| titles.get(&name)),
+                });
                 Some((url.into_owned(), target.cloned()))
             })
             .collect();
@@ -183,6 +190,8 @@ pub fn convert_chapters(chapters: &[Chapter], layouts: &[BlockLayout]) -> Vec<Co
 struct Part<'e> {
     items: Vec<Item<'e>>,
     warnings: Vec<(usize, String)>,
+    /// See `title_targets`.
+    title_targets: HashMap<String, Target>,
     /// See `ConvertResult`.
     title: Option<String>,
     heading: Option<String>,
@@ -210,7 +219,7 @@ impl<'e> Part<'e> {
                 (notes, "footnote"),
                 (images, "image"),
             ];
-            (text, content[0].1, lost)
+            (title_targets(content, &text), text, content[0].1, lost)
         });
         let heading = opening_title(&items).map(|(_, text)| text);
         let title = if opts.extract_title {
@@ -218,7 +227,10 @@ impl<'e> Part<'e> {
         } else {
             None
         };
-        if let Some((_, line, lost)) = first.filter(|(text, ..)| title.as_ref() == Some(text)) {
+        let removed = first.filter(|(_, text, ..)| title.as_ref() == Some(text));
+        let mut title_targets = HashMap::new();
+        if let Some((targets, _, line, lost)) = removed {
+            title_targets = targets;
             for (_, what) in lost.iter().filter(|(found, _)| *found) {
                 let warning = format!("{what} in the title of the document: not shown");
                 warnings.push((line, warning));
@@ -244,6 +256,7 @@ impl<'e> Part<'e> {
         Self {
             items,
             warnings,
+            title_targets,
             title,
             heading,
             numbered: HashSet::new(),
