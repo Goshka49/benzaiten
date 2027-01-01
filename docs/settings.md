@@ -66,7 +66,8 @@ Your own keys are accepted: a template can show them as `$name$`. In groups such
 template does not use, such as `cover` with the `default` template.
 
 A wrong value is an error that names its key: `color: "rouge" is not a color`. Write
-colors with quotes, `"#1f5fa8"`: without them, YAML reads a comment.
+colors with quotes, `"#1f5fa8"`: without them, YAML reads a comment. A size of text of 0 or
+less, such as `font-size: 0pt`, only gives a warning.
 
 With `--strict`, warnings are errors too.
 
