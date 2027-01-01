@@ -13,14 +13,14 @@ use super::lists::{
     bullet, label, number as list_number, symbols, Choice, Level, List, Mark, MAX_LEVELS,
 };
 use super::model::{
-    height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Model, Page, Par, ParStyle,
+    height, plain, Align, Block, Cell, Fill, Heading, Item, Line, Lost, Model, Page, Par, ParStyle,
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_STOPS, MAX_TABS};
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, is_drawn, known_shape, left_out, line,
-    style_work, table_look, unknown_text, valign, whole_image, Inline,
+    style_work, table_look, unknown_text, valign, whole_image, Inline, NUMBER_FORMAT,
 };
 use super::xml::{attr, child, find, font_name, font_size, hex, language, length, number, path};
 
@@ -60,6 +60,8 @@ struct Style {
     master: Option<String>,
     list: Option<String>,
     level: Option<usize>,
+    /// Number of the page that starts with this style.
+    page_number: Option<usize>,
 }
 
 #[derive(Default)]
@@ -72,6 +74,7 @@ struct Layout {
     /// Color or image behind the pages.
     color: Option<String>,
     image: Option<String>,
+    lost: Lost,
 }
 
 struct Reader<'p, 'd, 'i> {
@@ -414,7 +417,23 @@ fn read_layout(node: Node) -> Layout {
             .and_then(|n| child(n, "background-image"))
             .and_then(|n| attr(n, "href"))
             .map(str::to_string),
+        lost: Lost {
+            borders: ["top", "right", "bottom", "left"]
+                .iter()
+                .any(|side| side_border(&p, side).is_some()),
+            columns: properties
+                .and_then(|n| child(n, "columns"))
+                .and_then(|n| number(attr(n, "column-count")))
+                .is_some_and(|count| count > 1.0),
+            number_format: p.get("num-format").is_some_and(|f| is_format(f)),
+            number_start: false,
+        },
     }
+}
+
+/// Format of numbers other than `1, 2, 3`.
+fn is_format(value: &str) -> bool {
+    !matches!(value, "1" | "")
 }
 
 impl<'d, 'i> Reader<'_, 'd, 'i> {
@@ -468,6 +487,7 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             italic: get("font-style").map(|v| v != "normal"),
             underline: get("text-underline-style").map(|v| v != "none"),
             caps: get("text-transform").map(|v| v == "uppercase"),
+            small_caps: get("font-variant").map(|v| v == "small-caps"),
             hidden: get("display").map(|v| v == "none"),
         }
     }
@@ -508,6 +528,9 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                         master: own("master-page-name").map(str::to_string),
                         list: own("list-style-name").map(str::to_string),
                         level: own("default-outline-level").and_then(|v| v.parse().ok()),
+                        page_number: (node.children())
+                            .find_map(|n| attr(n, "page-number"))
+                            .and_then(|v| v.parse().ok()),
                     };
                     self.styles
                         .insert((scope, family.to_string(), name.to_string()), style);
@@ -858,6 +881,8 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
             .filter(|next| *next != master && self.masters.contains_key(*next))
             .map(str::to_string);
         let layout = attr(node, "page-layout-name").unwrap_or("");
+        let lost = self.layouts.get(layout).map(|l| l.lost.clone());
+        section.lost = lost.unwrap_or_default();
         let (mut page, header, footer, color, image) = match self.layouts.get(layout) {
             Some(l) => (
                 l.page.clone(),
@@ -981,6 +1006,13 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 self.push(Block::PageBreak);
             }
             opened = true;
+            let style = attr(node, "style-name").and_then(|name| self.get(family, name));
+            let number = style.and_then(|s| s.page_number);
+            let usual = if self.sections.len() == 1 { 1 } else { 0 };
+            if let Some(section) = self.sections.last_mut() {
+                // Older versions write 0 for a page that follows the others.
+                section.lost.number_start = number.is_some_and(|n| n > usual);
+            }
         }
         for block in self.block(node) {
             let breaks = matches!(block, Block::PageBreak | Block::SoftBreak);
@@ -1254,7 +1286,12 @@ impl<'d, 'i> Reader<'_, 'd, 'i> {
                 "date" | "creation-date" | "modification-date" | "print-date" => {
                     line.par.runs.push(field("date"))
                 }
-                "page-number" => line.par.runs.push(field("page")),
+                "page-number" => {
+                    line.par.runs.push(field("page"));
+                    if attr(node, "num-format").is_some_and(is_format) {
+                        line.note(NUMBER_FORMAT.to_string());
+                    }
+                }
                 "page-count" => line.par.runs.push(field("pages")),
                 "chapter" => {
                     line.note("a field shows the current chapter: it is left out".to_string())

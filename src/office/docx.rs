@@ -14,7 +14,7 @@ use super::formula;
 use super::images::Images;
 use super::lists::{label, symbols, Choice, List, MAX_LEVELS};
 use super::model::{
-    weight, Align, Block, Cell, Fill, Heading, Image, Item, Line, Model, Page, Par, ParStyle,
+    weight, Align, Block, Cell, Fill, Heading, Image, Item, Line, Lost, Model, Page, Par, ParStyle,
     Placed, Point, Role, Run, Section, Segment, Shape, Stroke, Table, TableStyle, TextStyle,
 };
 use super::numbering::{indents, Numbering};
@@ -22,7 +22,7 @@ use super::package::{Package, MAX_COLUMNS, MAX_NAME, MAX_NESTED, MAX_NODES, MAX_
 use super::preset;
 use super::read::{
     align, chain, describe, description, has_look, has_only_notes, is_drawn, known_shape, left_out,
-    line, style_work, table_look, unknown_text, valign, whole_image, Inline,
+    line, style_work, table_look, unknown_text, valign, whole_image, Inline, NUMBER_FORMAT,
 };
 use super::theme::Theme;
 use super::xml::{
@@ -31,6 +31,9 @@ use super::xml::{
 
 /// Drawing unit: 12700 per point.
 const EMU: f64 = 12700.0;
+
+/// Note about an image that the file only names.
+const NO_FILE: &str = "an image of the model is not in its file: insert it in the model again";
 
 /// Characters kept from the text of a control.
 const MAX_VALUE: usize = 1000;
@@ -394,6 +397,21 @@ fn named_style(instruction: &str) -> Option<String> {
     Some(style.unwrap_or("").chars().take(100).collect())
 }
 
+/// Whether a field writes its number in letters or in Roman numerals.
+fn has_format(instruction: &str) -> bool {
+    let formats = instruction.split("\\*").skip(1);
+    let mut formats = formats.filter_map(|rest| rest.split_whitespace().next());
+    let formatted = [
+        "roman",
+        "alphabetic",
+        "ordinal",
+        "cardtext",
+        "ordtext",
+        "arabicdash",
+    ];
+    formats.any(|format| formatted.contains(&format.to_lowercase().as_str()))
+}
+
 /// Field shown by a content control.
 fn control_field(sdt: Node) -> Option<String> {
     let properties = child(sdt, "sdtPr")?;
@@ -451,6 +469,7 @@ impl Reader<'_> {
             italic: on(child(r, "i")),
             underline: on(child(r, "u")),
             caps: on(child(r, "caps")),
+            small_caps: on(child(r, "smallCaps")),
             hidden: on(child(r, "vanish")),
         }
     }
@@ -749,6 +768,7 @@ impl Reader<'_> {
                 even,
                 valign: valign(child(*node, "vAlign").and_then(|n| attr(n, "val"))),
                 blocks: Vec::new(),
+                lost: lost(*node, sections.is_empty()),
             });
         }
         if sections.is_empty() {
@@ -1034,6 +1054,9 @@ impl Reader<'_> {
                     out.line.note(unknown_text(&style));
                 } else if let Some(field) = field_name(instruction) {
                     replace_runs(&mut out.line.par.runs, start, &field);
+                    if field == "page" && has_format(instruction) {
+                        out.line.note(NUMBER_FORMAT.to_string());
+                    }
                 }
             }
             "hyperlink" | "ins" | "moveTo" | "smartTag" | "customXml" | "dir" | "bdo" => {
@@ -1320,6 +1343,9 @@ impl Reader<'_> {
                 runs.push(Run::Text(String::new(), style.clone()));
             }
             replace_runs(runs, field.start, &name);
+            if name == "page" && has_format(instruction) {
+                out.line.note(NUMBER_FORMAT.to_string());
+            }
         } else if let Some(text) = field.form.filter(|_| is_empty) {
             out.push(&text, style);
         } else if name == "MACROBUTTON" && is_empty {
@@ -1500,6 +1526,10 @@ impl Reader<'_> {
                     _ => self.images.add(self.package, t),
                 });
                 let Some(file) = file else {
+                    // `Images` tells about those that it cannot read.
+                    if target.is_none() {
+                        out.push(left_out(NO_FILE, area));
+                    }
                     return;
                 };
                 let transform = path(node, &["spPr", "xfrm"]);
@@ -1900,6 +1930,24 @@ fn replace_text(blocks: &mut [Block], field: &str) {
             }
             _ => {}
         }
+    }
+}
+
+/// Settings of a section that have no place in the template.
+fn lost(section: Node, first: bool) -> Lost {
+    let borders = child(section, "pgBorders");
+    let mut borders = borders.into_iter().flat_map(|n| n.children());
+    let columns = child(section, "cols");
+    let count = number(columns.and_then(|n| attr(n, "num"))).unwrap_or(1.0);
+    let numbers = child(section, "pgNumType");
+    let start = number(numbers.and_then(|n| attr(n, "start")));
+    let format = numbers.and_then(|n| attr(n, "fmt"));
+    Lost {
+        borders: borders.any(|n| border(Some(n)).is_some()),
+        columns: count > 1.0,
+        number_format: format.is_some_and(|f| f != "decimal"),
+        // The numbers of the template start at 1 on the first page.
+        number_start: start.is_some_and(|start| !first || start != 1.0),
     }
 }
 

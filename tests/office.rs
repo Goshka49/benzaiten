@@ -1236,3 +1236,107 @@ fn only_the_title_replaces_a_text_of_the_page() {
         assert!(notes.contains(note), "{notes}");
     }
 }
+
+#[test]
+fn settings_that_are_lost_are_told() {
+    const NOTES: [&str; 6] = [
+        "an image of the model is not in its file",
+        "the borders of the pages",
+        "the columns of the model",
+        "the small capitals",
+        "the page numbers of the model have another format",
+        "the page numbers of the model do not count all the pages",
+    ];
+    let check = |notes: &str, expected: &[usize]| {
+        for (i, note) in NOTES.iter().enumerate() {
+            let count = usize::from(expected.contains(&i));
+            assert_eq!(notes.matches(note).count(), count, "{note}: {notes}");
+        }
+    };
+    let borders = |kind: &str| {
+        format!(
+            "<w:pgBorders><w:top w:val=\"{kind}\" w:sz=\"4\"/>\
+             <w:left w:val=\"{kind}\" w:sz=\"4\"/></w:pgBorders>"
+        )
+    };
+    let small = "<w:p><w:r><w:rPr><w:smallCaps/></w:rPr><w:t>Small</w:t></w:r></w:p>";
+    let field = |switch: &str| {
+        format!(
+            "<w:p><w:fldSimple w:instr='PAGE {switch}'><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>"
+        )
+    };
+    let linked = TALL.replace("r:embed=\"logo\"", "r:link=\"logo\"");
+    let missing = TALL.replace("\"logo\"", "\"none\"");
+    let old = "<w:p><w:r><w:pict><v:shape style=\"width:9pt;height:9pt\">\
+               <v:imagedata r:id=\"none\"/></v:shape></w:pict></w:r></w:p>";
+    for (section, header, expected) in [
+        // Settings of ordinary models.
+        (
+            borders("none")
+                + "<w:pgNumType w:fmt=\"decimal\" w:start=\"1\"/><w:cols w:num=\"1\" w:space=\"708\"/>",
+            format!("{TALL}{}", field("\\* MERGEFORMAT")),
+            vec![],
+        ),
+        (String::new(), linked + &missing, vec![0]),
+        (String::new(), old.to_string(), vec![0]),
+        (borders("single"), String::new(), vec![1]),
+        ("<w:cols w:num=\"2\"/>".to_string(), String::new(), vec![2]),
+        (String::new(), small.repeat(2), vec![3]),
+        (String::new(), field("\\* roman"), vec![4]),
+        (
+            "<w:pgNumType w:fmt=\"lowerRoman\" w:start=\"0\"/>".to_string(),
+            field("\\* roman"),
+            vec![4, 5],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word_with(dir.path(), BODY, "", &header);
+        extend(&model, &[], &[], &section);
+        check(&import_notes(dir.path(), &model), &expected);
+        pages(dir.path());
+    }
+    // A heading of the model, and a sample text that is not kept.
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/>\
+                  <w:rPr><w:smallCaps/></w:rPr></w:style>";
+    for (styles, expected) in [(styles, vec![3]), ("", vec![])] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word_with(dir.path(), &format!("{BODY}{small}"), styles, "");
+        check(&import_notes(dir.path(), &model), &expected);
+    }
+
+    let layout = "fo:margin=\"2cm\"/>";
+    let number = "<style:footer><text:p>@</text:p></style:footer>";
+    for (own, field, expected) in [
+        ("fo:margin=\"2cm\" fo:border=\"none\" style:num-format=\"1\"/>", "<text:page-number/>", vec![]),
+        ("fo:margin=\"2cm\" fo:border=\"1pt solid #000000\"/>", "", vec![1]),
+        (
+            "fo:margin=\"2cm\"><style:columns fo:column-count=\"2\"/></style:page-layout-properties>",
+            "",
+            vec![2],
+        ),
+        ("fo:margin=\"2cm\" style:num-format=\"i\"/>", "<text:page-number/>", vec![4]),
+        (layout, "<text:page-number style:num-format=\"A\"/>", vec![4]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "<text:h text:outline-level=\"1\">A</text:h>";
+        let model = libre(dir.path(), "", &number.replace('@', field), body);
+        change(&model, layout, own);
+        check(&import_notes(dir.path(), &model), &expected);
+    }
+}
+
+/// Replaces a text in all the parts of a model.
+fn change(model: &Path, from: &str, to: &str) {
+    let mut old = zip::ZipArchive::new(std::fs::File::open(model).unwrap()).unwrap();
+    let mut parts = Vec::new();
+    for i in 0..old.len() {
+        let mut part = old.by_index(i).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut part, &mut text).unwrap();
+        parts.push((part.name().unwrap().to_string(), text.replace(from, to)));
+    }
+    let parts: Vec<_> = (parts.iter())
+        .map(|(name, text)| (name.as_str(), text.clone()))
+        .collect();
+    archive(model, &parts);
+}

@@ -25,6 +25,8 @@ pub struct TextStyle {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub caps: Option<bool>,
+    /// Small capitals, which are only told to the user.
+    pub small_caps: Option<bool>,
     /// Not shown, whatever its text.
     pub hidden: Option<bool>,
 }
@@ -44,6 +46,7 @@ impl TextStyle {
         set(&mut self.italic, &over.italic);
         set(&mut self.underline, &over.underline);
         set(&mut self.caps, &over.caps);
+        set(&mut self.small_caps, &over.small_caps);
         set(&mut self.hidden, &over.hidden);
     }
 }
@@ -326,6 +329,18 @@ pub struct Section {
     pub even: Option<Bands>,
     /// `top`, `horizon` or `bottom`.
     pub valign: &'static str,
+    pub lost: Lost,
+}
+
+/// What a section has and the template does not, to tell the user.
+#[derive(Debug, Clone, Default)]
+pub struct Lost {
+    pub borders: bool,
+    pub columns: bool,
+    /// Page numbers written as `i, ii, iii` or `a, b, c`.
+    pub number_format: bool,
+    /// Page numbers that do not follow those of the pages before.
+    pub number_start: bool,
 }
 
 #[derive(Debug, Clone, Default)]

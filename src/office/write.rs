@@ -10,10 +10,10 @@ use super::images::CHARTS;
 use super::lists;
 use super::model::{
     each_par, height, plain, weight, Align, Bands, Block, Fill, Heading, Image, Line, Model, Page,
-    Par, ParStyle, Placed, Role, Run, Segment, Shape, Stroke, Table, TextStyle,
+    Par, ParStyle, Placed, Role, Run, Section, Segment, Shape, Stroke, Table, TextStyle,
 };
 use super::package::MAX_NOTES;
-use super::read::{has_drawing, is_layout, LARGE};
+use super::read::{has_drawing, is_layout, LARGE, NUMBER_FORMAT};
 use super::xml::clean;
 use crate::compile::{substitute, Fonts};
 use crate::escape::{escape_string, escape_text};
@@ -79,6 +79,9 @@ pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
     files.retain(|(name, _)| name.starts_with(CHARTS));
     let charts = std::mem::take(&mut files);
     let mut notes = std::mem::take(&mut model.warnings);
+    if has_small_caps(&model, &mut pages) {
+        notes.push("the small capitals of the model are written as usual letters".to_string());
+    }
     notes.extend(pages.left_out());
     let mut add = |name: &str, text: Option<String>| {
         let found = text.is_some();
@@ -112,7 +115,11 @@ pub fn write(mut model: Model, dir: &Path) -> Result<Vec<String>> {
             "no cover found in the model: set `cover` in template.yaml to add one".to_string(),
         );
     }
-    notes.extend(pages.notes.iter().cloned());
+    for note in &pages.notes {
+        if !notes.contains(note) {
+            notes.push(note.clone());
+        }
+    }
 
     let settings = settings(&model, &pages, &parts, line, &mut notes);
     files.push(("template.yaml".to_string(), settings.into_bytes()));
@@ -249,9 +256,8 @@ impl Pages {
         parts.map(|blocks| weight(blocks)).sum()
     }
 
-    /// Notes about what is not here as it was in the model, each one once.
-    fn left_out(&mut self) -> Vec<String> {
-        let mut notes: Vec<String> = Vec::new();
+    /// All the texts of the template.
+    fn parts(&mut self) -> impl Iterator<Item = &mut Vec<Block>> {
         let sheets = [&mut self.cover, &mut self.last].into_iter().flatten();
         let sheets = sheets.flat_map(|s| [&mut s.header, &mut s.footer, &mut s.blocks]);
         let bands = [
@@ -260,7 +266,13 @@ impl Pages {
             self.even.as_mut(),
         ];
         let bands = bands.into_iter().flatten().flat_map(|(h, f)| [h, f]);
-        for blocks in bands.chain(sheets) {
+        bands.chain(sheets)
+    }
+
+    /// Notes about what is not here as it was in the model, each one once.
+    fn left_out(&mut self) -> Vec<String> {
+        let mut notes: Vec<String> = Vec::new();
+        for blocks in self.parts() {
             each_par(blocks, &mut |par| {
                 par.runs.retain(|run| {
                     let Run::Note(note) = run else { return true };
@@ -273,6 +285,75 @@ impl Pages {
         }
         notes
     }
+}
+
+/// Whether a text, or a style that the template takes over, is in small capitals.
+fn has_small_caps(model: &Model, pages: &mut Pages) -> bool {
+    let is_small = |s: &TextStyle| s.small_caps == Some(true) && s.caps != Some(true);
+    let title = model.title_style.iter().filter(|_| pages.cover.is_none());
+    let mut looks = model.headings.iter().chain(title).map(|look| &look.text);
+    let mut found = is_small(&model.text) || looks.any(is_small);
+    for blocks in pages.parts() {
+        each_par(blocks, &mut |par| {
+            found |= par.runs.iter().any(|run| match run {
+                Run::Text(text, style) => is_small(style) && !text.trim().is_empty(),
+                Run::Field(_, style) => is_small(style),
+                _ => false,
+            });
+        });
+    }
+    found
+}
+
+/// Whether a header or a footer shows the number of the page.
+fn shows_number((header, footer): &Bands) -> bool {
+    let is_number = |run: &Run| matches!(run, Run::Field(name, _) if name == "page");
+    let mut found = false;
+    for blocks in [header, footer] {
+        each_par(&mut blocks.clone(), &mut |par| {
+            found |= par.runs.iter().any(is_number);
+        });
+    }
+    found
+}
+
+/// Notes about the settings of the sections that the template does not have.
+/// `sheets` are the cover and the last page, `text` the sections of the other pages.
+fn lost_notes(
+    sections: &[Section],
+    sheets: &[(usize, &Sheet)],
+    text: &[usize],
+    bands: [Option<&Bands>; 3],
+) -> Vec<String> {
+    let get = |i: &usize| sections.get(*i).map(|s| &s.lost);
+    let used = || sheets.iter().map(|(i, _)| i).chain(text).filter_map(get);
+    let body = text.first().copied().unwrap_or(0);
+    let numbered = bands.into_iter().flatten().any(shows_number);
+    let format = |(i, sheet): &(usize, &Sheet)| {
+        let bands = (sheet.header.clone(), sheet.footer.clone());
+        get(i).is_some_and(|lost| lost.number_format) && shows_number(&bands)
+    };
+    let mut notes = Vec::new();
+    if used().any(|lost| lost.borders) {
+        notes.push("the borders of the pages of the model are left out".to_string());
+    }
+    if text.iter().filter_map(get).any(|lost| lost.columns) {
+        notes.push(
+            "the columns of the model are left out: the text takes the whole width".to_string(),
+        );
+    }
+    if (numbered && get(&body).is_some_and(|lost| lost.number_format)) || sheets.iter().any(format)
+    {
+        notes.push(NUMBER_FORMAT.to_string());
+    }
+    if numbered && sections.iter().take(body + 1).any(|s| s.lost.number_start) {
+        notes.push(
+            "the page numbers of the model do not count all the pages: those of the documents \
+             start at 1 on the first page"
+                .to_string(),
+        );
+    }
+    notes
 }
 
 /// Finds the cover, the body and the last page of the model.
@@ -418,6 +499,7 @@ fn split(model: &mut Model) -> Pages {
             valign: if s.valign.is_empty() { "top" } else { s.valign },
         }
     };
+    let places = [&cover, &last].map(|p| p.as_ref().map(|p| p.section));
     let mut cover = cover.map(sheet);
     let last = last.map(sheet);
     let section = model.sections.get(body).cloned().unwrap_or_default();
@@ -449,6 +531,17 @@ fn split(model: &mut Model) -> Pages {
         );
     }
     page.margins = margins;
+
+    let sheets = [&cover, &last].into_iter().zip(places);
+    let sheets: Vec<_> = sheets
+        .filter_map(|(sheet, place)| Some((place?, sheet.as_ref()?)))
+        .collect();
+    let text: Vec<usize> = match parts.is_empty() {
+        true => vec![body],
+        false => parts.iter().map(|p| p.section).collect(),
+    };
+    let shown = [Some(&bands), first.as_ref(), even.as_ref()];
+    notes.extend(lost_notes(&model.sections, &sheets, &text, shown));
 
     let mut titles: Vec<String> = model.title.iter().cloned().collect();
     let mut subtitle = None;

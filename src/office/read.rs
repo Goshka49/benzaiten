@@ -108,6 +108,10 @@ impl Inline {
     }
 }
 
+/// Note about page numbers such as `i, ii, iii`.
+pub const NUMBER_FORMAT: &str = "the page numbers of the model have another format: they are \
+     written 1, 2, 3";
+
 /// Note about a field that shows the last text of a style, such as the current chapter.
 pub fn unknown_text(style: &str) -> String {
     let style = clean(style);
