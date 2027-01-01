@@ -403,8 +403,12 @@ fn split(model: &mut Model) -> Pages {
             Some(first) if part.first => first.clone(),
             _ => (s.header.clone(), s.footer.clone()),
         };
+        let mut page = s.page.clone();
+        let bands = (header, footer);
+        push(&mut page.margins, &s.page, &bands);
+        let (header, footer) = bands;
         Sheet {
-            page: s.page.clone(),
+            page,
             header,
             footer,
             blocks: part.blocks,
@@ -429,16 +433,11 @@ fn split(model: &mut Model) -> Pages {
     let bands = (section.header, section.footer);
     let mut first = section.first.filter(|f| cover.is_none() && *f != bands);
     let mut even = section.even.filter(|e| *e != bands);
-    // A tall header or footer pushes the text.
-    let push = |margins: &mut [f64; 4], (header, footer): &Bands| {
-        margins[0] = margins[0].max(page.header + height(header));
-        margins[2] = margins[2].max(page.footer + height(footer));
-    };
     let mut margins = page.margins;
-    push(&mut margins, &bands);
-    even.iter().for_each(|e| push(&mut margins, e));
+    push(&mut margins, &page, &bands);
+    even.iter().for_each(|e| push(&mut margins, &page, e));
     let usual = margins;
-    first.iter().for_each(|f| push(&mut margins, f));
+    first.iter().for_each(|f| push(&mut margins, &page, f));
     if margins != usual {
         notes.push(
             "the first page of the model has a taller header or footer: all the pages leave room \
@@ -507,6 +506,12 @@ fn split(model: &mut Model) -> Pages {
         });
     }
     pages
+}
+
+/// A tall header or footer pushes the text.
+fn push(margins: &mut [f64; 4], page: &Page, (header, footer): &Bands) {
+    margins[0] = margins[0].max(page.header + height(header));
+    margins[2] = margins[2].max(page.footer + height(footer));
 }
 
 /// Fixes on the page the drawings attached to the lines of a header or footer.

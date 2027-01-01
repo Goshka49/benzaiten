@@ -996,3 +996,30 @@ fn images_of_the_cover_are_described_or_decorative() {
         panic!("{errors:?}");
     }
 }
+
+/// Line that holds the image `logo`, 100pt wide and 60pt high.
+const TALL: &str = "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"p\" xmlns:a=\"a\" xmlns:pic=\"c\">\
+     <wp:extent cx=\"1270000\" cy=\"762000\"/><a:graphic><a:graphicData><pic:pic><pic:blipFill>\
+     <a:blip r:embed=\"logo\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline>\
+     </w:drawing></w:r></w:p>";
+
+#[test]
+fn a_tall_header_pushes_the_text_of_the_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let last = "<w:p><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>Goodbye</w:t></w:r></w:p>";
+    let model = word_with(dir.path(), &format!("{COVER}{BODY}{last}"), "", TALL);
+    let (_, settings) = import(dir.path(), &model);
+    // The header starts at 36pt, and its image is 60pt high.
+    let tops: Vec<f64> = settings
+        .lines()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("margins: { top: ")?
+                .split("pt")
+                .next()
+        })
+        .map(|top| top.parse().unwrap())
+        .collect();
+    assert_eq!(tops.len(), 3, "{settings}");
+    assert!(tops.iter().all(|top| *top >= 96.0), "{settings}");
+}
