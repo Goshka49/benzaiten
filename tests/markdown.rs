@@ -853,3 +853,33 @@ fn blocks_of_pandoc_are_reported_out_of_the_code() {
         assert!(fences(md)[0].contains("`:::` blocks are not supported"));
     }
 }
+
+#[test]
+fn long_lines_of_wide_characters_or_tabs_go_to_landscape() {
+    let dir = tempfile::tempdir().unwrap();
+    let is_landscape = |code: &str| {
+        let doc = document(dir.path(), &format!("```\nshort\n{code}\nshort\n```\n"));
+        let doc = compile_doc(&doc.source, &doc.access, &doc.template).unwrap();
+        let size = doc.pages()[0].frame.size();
+        size.x > size.y
+    };
+    // About 53 wide characters and 88 letters fit on a line.
+    for (wide, fits) in [
+        ("日本語の文".repeat(12), "日本語の文".repeat(9)),
+        ("한국어".repeat(20), "한국어".repeat(15)),
+        ("😀".repeat(60), "😀".repeat(40)),
+        (
+            format!("{}a = 1", "\t".repeat(44)),
+            format!("{}a = 1", "\t".repeat(38)),
+        ),
+        ("ab\tc\t".repeat(18), "a\tb\t".repeat(20)),
+        // The longest line is not the one with the most characters.
+        (
+            format!("{}\n{}", "a".repeat(80), "漢".repeat(60)),
+            format!("{}\n{}", "a".repeat(80), "漢".repeat(50)),
+        ),
+    ] {
+        assert!(is_landscape(&wide), "{wide}");
+        assert!(!is_landscape(&fits), "{fits}");
+    }
+}

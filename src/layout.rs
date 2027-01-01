@@ -61,11 +61,15 @@ const HELPERS: &str = r#"
   let (lw, lh) = (page.height - sides, page.width - ends)
   let height(content, w) = measure(content, width: w).height
   // A code block is too wide if its lines wrap: only the longest one counts,
-  // unless the code of the user changes the look of some lines.
-  let code-probe(content) = {
+  // unless the code of the user changes the look of some lines. `longest` holds it if
+  // the number of its characters does not tell it.
+  let code-probe(content, longest: none) = {
     if benzaiten-plain {
-      let longest(a, b) = if b.len() > a.len() { b } else { a }
-      content = raw(block: true, content.text.split("\n").fold("", longest))
+      if longest == none {
+        let longer(a, b) = if b.len() > a.len() { b } else { a }
+        longest = content.text.split("\n").fold("", longer)
+      }
+      content = raw(block: true, longest)
     }
     let wrapped = height(content, w)
     (wrapped > height(content, 100 * w) + 0.1pt, false, false)

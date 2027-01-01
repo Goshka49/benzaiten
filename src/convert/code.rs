@@ -36,19 +36,19 @@ impl<'e> TypstWriter<'_, 'e> {
         let fence = fence_for(&code, 3);
         let newline = if code.ends_with('\n') { "" } else { "\n" };
         let markup = format!("{fence}{lang}\n{code}{newline}{fence}");
-        // Probe: same line lengths, but with spaces everywhere so that any line
-        // that is too long wraps.
-        let pattern: Vec<String> = code
-            .lines()
-            .map(|line| {
-                let n = line.chars().count();
-                let mut text = "x ".repeat(n / 2);
-                text.push_str(if n % 2 == 0 { "" } else { "x" });
-                text.trim_end().to_string()
-            })
-            .collect();
+        let pattern: Vec<String> = code.lines().map(line_pattern).collect();
+        // The number of characters is not the width of these lines.
+        let longest = if code.contains(|c| c == '\t' || is_wide(c)) {
+            let longest = (0..)
+                .zip(code.lines())
+                .max_by_key(|(_, line)| code_width(line));
+            let longest = longest.map_or("", |(at, _): (usize, _)| &pattern[at]);
+            format!(", longest: \"{longest}\"")
+        } else {
+            String::new()
+        };
         let layout = self.measure(format!(
-            "code-probe(raw(block: true, \"{}\"))",
+            "code-probe(raw(block: true, \"{}\"){longest})",
             pattern.join("\\n")
         ));
         self.orient(layout.wide);
@@ -56,6 +56,63 @@ impl<'e> TypstWriter<'_, 'e> {
         self.out.push_str(&markup);
         self.pending_sep = true;
     }
+}
+
+/// Line of a probe, in a Typst string: as long as a line of code, but with spaces
+/// everywhere so that it wraps if it is too long. Typst knows the width of the tabs, and a
+/// line can end after any wide character.
+fn line_pattern(line: &str) -> String {
+    let mut out = String::new();
+    let mut space = false;
+    for c in line.chars() {
+        if c == '\t' {
+            out.push_str("\\t");
+        } else if is_wide(c) {
+            // The font depends on the script.
+            out.push(if c.is_alphabetic() { c } else { '中' });
+        } else {
+            out.push(if space { ' ' } else { 'x' });
+            space = !space;
+            continue;
+        }
+        space = false;
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// Width of a line of code in the default style, in tenths of a letter.
+fn code_width(line: &str) -> usize {
+    /// Distance between the tab stops, in letters.
+    const TAB: usize = 2;
+    let (mut column, mut wide) = (0, 0);
+    for c in line.chars() {
+        column += if c == '\t' { TAB - column % TAB } else { 1 };
+        wide += usize::from(is_wide(c));
+    }
+    // A wide character takes 1em, and a letter 0.6em.
+    10 * column + 7 * wide
+}
+
+/// Whether a character is wider than a letter in the fonts of the code: those of
+/// Chinese, Japanese and Korean, and most emoji.
+fn is_wide(c: char) -> bool {
+    matches!(
+        c,
+        '\u{1100}'..='\u{115f}'
+            | '\u{2e80}'..='\u{303e}'
+            | '\u{3041}'..='\u{a4cf}'
+            | '\u{a960}'..='\u{a97c}'
+            | '\u{ac00}'..='\u{d7a3}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{fe30}'..='\u{fe6f}'
+            | '\u{ff01}'..='\u{ff60}'
+            | '\u{ffe0}'..='\u{ffe6}'
+            | '\u{1f300}'..='\u{1f64f}'
+            | '\u{1f680}'..='\u{1f6ff}'
+            | '\u{1f900}'..='\u{1faff}'
+            | '\u{20000}'..='\u{3fffd}'
+    )
 }
 
 /// Text of a code block. Consumes up to its end.
