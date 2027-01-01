@@ -68,8 +68,12 @@ fn line_pattern(line: &str) -> String {
         if c == '\t' {
             out.push_str("\\t");
         } else if is_wide(c) {
-            // The font depends on the script.
-            out.push(if c.is_alphabetic() { c } else { '中' });
+            // The font depends on the script, and the system can miss one of them.
+            out.push(match c {
+                _ if c.is_alphabetic() => c,
+                '\u{1f300}'..='\u{1faff}' => '😀',
+                _ => '中',
+            });
         } else {
             out.push(if space { ' ' } else { 'x' });
             space = !space;
