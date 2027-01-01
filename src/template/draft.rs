@@ -355,7 +355,8 @@ pub(super) fn copy(from: &Path, to: &Path, access: Option<&Access>) -> Result<()
 }
 
 /// Checks the name of a new template of the storage folder. It is the name of a folder
-/// on every system.
+/// on every system. The application has the same rule, to explain it in the language of
+/// the user: `nameProblem` in `app/ui/editor/home.js`.
 pub(super) fn check_name(name: &str) -> Result<()> {
     const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
     // Windows also keeps `com1` to `com9` and `lpt1` to `lpt9`, with any extension.
@@ -438,6 +439,15 @@ mod tests {
             assert!(draft.set(path, Some(&text(value))).is_err(), "{path:?}");
         }
         assert!(!draft.is_changed());
+    }
+
+    #[test]
+    fn a_text_without_size_is_kept() {
+        let (_dir, mut draft) = template(&[(SETTINGS, "")]);
+        draft.set(&["font-size"], Some(&text("0pt"))).unwrap();
+        let path = ["headings", "level-1", "size"];
+        draft.set(&path, Some(&text("0em"))).unwrap();
+        assert!(draft.is_changed());
     }
 
     #[test]

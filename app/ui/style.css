@@ -796,8 +796,11 @@ input[type="checkbox"] {
   user-select: text;
 }
 
+/* The user has to read it all before allowing it. */
 .messages li .folder {
   display: block;
+  margin-right: 0;
+  white-space: pre-wrap;
 }
 
 .messages li button {

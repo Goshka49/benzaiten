@@ -67,6 +67,9 @@ function modes(ctx, path, { label, modeOf, choices, make, bodies }) {
   }
 
   async function choose(next) {
+    // What was just typed in the form that goes, and may be refused.
+    await session.flush();
+    session.forget(path);
     const now = modeOf(get());
     if (isSet(get())) before()[now] = get();
     wanted = next === "default" ? null : next;
@@ -223,11 +226,14 @@ export function band(ctx, name) {
         kept: true,
         get: () => zones()[side],
         set(value) {
-          const now = session.value(path);
-          const key = `${name}.${side}`;
-          if (isMap(now)) return session.change([name, side], value, key);
-          if (side === "center" && isSet(now)) return session.change(path, value, key);
-          return session.change(path, { ...zones(), [side]: value }, key);
+          // Another area can be on its way: the form is the one that it leaves.
+          const form = () => {
+            const now = session.value(path);
+            if (isMap(now)) return [[name, side], value];
+            if (side === "center" && isSet(now)) return [path, value];
+            return [path, { ...zones(), [side]: value }];
+          };
+          return session.change([name, side], value, `${name}.${side}`, form);
         },
       }),
     );
@@ -290,15 +296,16 @@ export function sheet(ctx, name) {
 
   /** Changes a part, and writes a shorthand form in full when it has to. */
   const setPart = (key) => (value) => {
-    const now = get();
-    const id = `${name}.${key}`;
-    if (isMap(now)) return session.change([name, key], value, id);
-    if (key === "background" && (!isSet(now) || part("background"))) {
-      return session.change(path, value, id);
-    }
-    const full = typeof now === "string" ? { [PICTURE.test(now) ? "background" : "content"]: now } : {};
-    if (PICTURE.test(String(now))) full.content = false;
-    return session.change(path, { ...full, [key]: value }, id);
+    // Another part can be on its way: the form is the one that it leaves.
+    const form = () => {
+      const now = get();
+      if (isMap(now)) return [[name, key], value];
+      if (key === "background" && (!isSet(now) || part("background"))) return [path, value];
+      const full = typeof now === "string" ? { [PICTURE.test(now) ? "background" : "content"]: now } : {};
+      if (PICTURE.test(String(now))) full.content = false;
+      return [path, { ...full, [key]: value }];
+    };
+    return session.change([name, key], value, `${name}.${key}`, form);
   };
 
   const background = (spec) =>
