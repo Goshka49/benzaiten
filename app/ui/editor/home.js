@@ -7,11 +7,22 @@ import { fill } from "./fields.js";
 
 const BUILT_IN = ["default", "report"];
 
-/** What is wrong with the name of a new template, or an empty text. */
+// Names that Windows keeps, with any extension.
+const KEPT = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i;
+const bytes = (text) => new TextEncoder().encode(text).length;
+
+/**
+ * What is wrong with the name of a new template, or an empty text. The rule is the one
+ * of `check_name` in `src/template/draft.rs`, which has the last word.
+ */
 function nameProblem(name, templates) {
   if (!name) return t("name.empty");
-  if (/[\\/]/.test(name)) return t("name.slash");
-  if (name.startsWith(".")) return t("name.dot");
+  if (/[\\/<>:"|?*]/.test(name)) return t("name.signs");
+  if (/^[.-]/.test(name)) return t("name.first");
+  if (name.endsWith(".")) return t("name.last");
+  if (KEPT.test(name)) return t("name.kept", { name });
+  if (bytes(name) > 100) return t("name.long");
+  if (/\p{Cc}/u.test(name)) return t("name.other");
   // Some systems do not tell the capitals from the others.
   const same = (other) => other.toLowerCase() === name.toLowerCase();
   const known = templates.find((one) => same(one.name));

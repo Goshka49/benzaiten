@@ -1,6 +1,7 @@
 // One document: its options, its pages, its messages and its export.
 
 import { button, h, icon, setText } from "../dom.js";
+import { asking } from "../editor/dialog.js";
 import { t } from "../i18n.js";
 import { optionForm } from "../options.js";
 import { shortcut } from "../pages.js";
@@ -333,9 +334,11 @@ export function mount(root, context) {
   // --- Events ---
 
   function dropped({ state: step, paths }) {
-    drop.hidden = step !== "over" || !file;
-    empty.classList.toggle("over", step === "over");
-    if (step !== "drop" || !paths || !paths.length) return;
+    // A document does not open behind a question.
+    const over = step === "over" && !asking();
+    drop.hidden = !over || !file;
+    empty.classList.toggle("over", over);
+    if (step !== "drop" || !paths || !paths.length || asking()) return;
     const path = paths.find(isMarkdown);
     if (!path) return tell(t("notMarkdown"));
     openDocument(path);

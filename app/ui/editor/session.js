@@ -6,6 +6,9 @@ const QUIET = 400;
 
 const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const starts = (path, start) => start.every((key, index) => path[index] === key);
+/** Whether one of these settings holds the other, or is the same. */
+const related = (a, b) => starts(a, b) || starts(b, a);
+const SETTINGS = "text:template.yaml";
 
 /** What the screen remembers of a template, besides its settings. */
 const newMemory = () => ({
@@ -30,7 +33,8 @@ export function templateSession(backend) {
   let queue = Promise.resolve();
   // Paths of the settings on their way.
   const moving = [];
-  // By field: `{ timer, send }` for what is typed, `{ value, error }` for what is refused.
+  // By field: `{ timer, task }` for what is typed, `{ path, value, error }` for what is
+  // refused.
   const typed = new Map();
   const refused = new Map();
   const listeners = new Set();
@@ -59,24 +63,40 @@ export function templateSession(backend) {
     adopt(next);
   }
 
+  /** Drops the refused values that a change of this setting replaces. */
+  function settle(path) {
+    const count = refused.size;
+    for (const [key, { path: other }] of [...refused]) {
+      // The text of the settings holds them all, but not the other texts.
+      const held = path[0] === SETTINGS && !other[0].startsWith("text:");
+      if (held || related(path, other)) refused.delete(key);
+    }
+    return refused.size < count;
+  }
+
   /** Sends one change. A refused one is kept, with the reason. */
   function send(key, path, value, task) {
     moving.push(path);
     emit();
-    return run(task).then(
-      (next) => {
-        moving.splice(moving.indexOf(path), 1);
-        refused.delete(key);
+    return run(async () => {
+      let next = null;
+      let error = null;
+      try {
+        next = await task();
+      } catch (reason) {
+        error = String(reason);
+      }
+      // Before the next change, which can start from this state.
+      moving.splice(moving.indexOf(path), 1);
+      if (error === null) {
+        settle(path);
         adopt(next);
-        return true;
-      },
-      (error) => {
-        moving.splice(moving.indexOf(path), 1);
-        refused.set(key, { value, error: String(error) });
+      } else {
+        refused.set(key, { path, value, error });
         emit();
-        return false;
-      },
-    );
+      }
+      return error === null;
+    });
   }
 
   const session = {
@@ -101,21 +121,29 @@ export function templateSession(backend) {
 
     text: (name) => state.texts.find((one) => one.name === name),
 
-    /** Sends a setting. `key` is the field that shows a refusal. */
-    change: (path, value, key = path.join(".")) =>
-      send(key, path, value, () => backend.changeTemplate(path, value)),
+    /**
+     * Sends a setting. `key` is the field that shows a refusal. `form()` gives the path
+     * and the value to write when they depend on the changes sent before this one.
+     */
+    change: (path, value, key = path.join("."), form = () => [path, value]) =>
+      send(key, path, value, () => backend.changeTemplate(...form())),
 
     write: (name, text) =>
       send(`text:${name}`, [`text:${name}`], text, () => backend.writeTemplateText(name, text)),
 
     /** Whether a change of this setting has not come back. */
-    busy: (path) => moving.some((other) => starts(other, path) || starts(path, other)),
+    busy: (path) => moving.some((other) => related(other, path)),
 
     refusal: (key) => refused.get(key),
 
     /** Forgets a refused value. */
     accept(key) {
       if (refused.delete(key)) emit();
+    },
+
+    /** Forgets those of this setting and of what it holds. */
+    forget(path) {
+      if (settle(path)) emit();
     },
 
     /** Calls `task` once the user stops typing in this field. */

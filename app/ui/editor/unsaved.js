@@ -25,13 +25,29 @@ export async function saveTemplate(session) {
   return true;
 }
 
+/** Whether the values that were not accepted can be lost. There is nothing to save. */
+async function leaveRefused(session) {
+  const n = session.refusals();
+  if (!n) return true;
+  const answer = await ask({
+    title: t("refused.title", { name: session.state().name }),
+    text: t("refused.text", { n }),
+    buttons: [
+      { id: "stay", text: t("refused.back"), primary: true },
+      { id: "discard", text: t("refused.close") },
+    ],
+  });
+  return answer === "discard";
+}
+
 /** Whether the template can be closed. `text` tells why it is asked. */
 export async function leaveTemplate(session, text) {
   await session.flush();
-  if (!session.dirty()) return true;
+  if (!session.dirty()) return leaveRefused(session);
+  const n = session.refusals();
   const answer = await ask({
     title: t("unsaved.title", { name: session.state().name }),
-    text,
+    text: n ? `${text} ${t("refused.text", { n })}` : text,
     buttons: [
       { id: "save", text: t("save"), primary: true },
       { id: "discard", text: t("discard") },
@@ -41,7 +57,8 @@ export async function leaveTemplate(session, text) {
   if (answer === "discard") return true;
   if (answer !== "save") return false;
   try {
-    return await saveTemplate(session);
+    // "Save" does not save these values: it is not a reason to lose them.
+    return (await saveTemplate(session)) && (await leaveRefused(session));
   } catch (error) {
     await notify(t("saveFailed", { error: String(error) }));
     return false;

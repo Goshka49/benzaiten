@@ -41,6 +41,8 @@ pub enum Kind {
     Numbering,
     /// Length alone, such as `11pt`.
     Size,
+    /// The same, for letters: none can be read at 0.
+    TextSize,
     /// Length, `50%`, `1fr` or `auto`.
     Space,
     /// Length, `10%` or `auto`.
@@ -68,7 +70,7 @@ pub type Keys = &'static [(&'static str, Kind)];
 use Kind::*;
 
 const LEVEL: Kind = Group(&[
-    ("size", Size),
+    ("size", TextSize),
     ("color", Color),
     ("font", Fonts),
     ("bold", Flag),
@@ -136,7 +138,7 @@ const DATA_TABLE: Kind = OrFlag(&Group(&[
     ("header-color", Color),
     ("header-text-color", Color),
     ("border", Color),
-    ("font-size", Size),
+    ("font-size", TextSize),
 ]));
 
 const COLUMN: Keys = &[
@@ -208,7 +210,7 @@ const BUILT_IN: Keys = &[
     ("color", Color),
     ("sidebar", Flag),
     ("font", Fonts),
-    ("font-size", Size),
+    ("font-size", TextSize),
     ("text-color", Color),
     ("line-spacing", Number),
     ("paragraph-spacing", Size),
@@ -313,7 +315,7 @@ impl Schema {
             Paper => "paper",
             Lang => "lang",
             Numbering => "numbering",
-            Size => "size",
+            Size | TextSize => "size",
             Space => "space",
             Side => "side",
             Columns => "columns",
@@ -347,7 +349,9 @@ pub fn problem(path: &[&str], value: &Value) -> Option<String> {
     });
     let mut found = Vec::new();
     check_value(&value, kind, &mut vec![key.to_string()], &mut found);
-    let problem = found.iter().find(|p| !matches!(p.what, What::Unused(_)))?;
+    let problem = found
+        .iter()
+        .find(|p| !matches!(p.what, What::Unused(_) | What::Unreadable))?;
     Some(problem.message(&one_line(&problem.path.join(".")), "template.yaml"))
 }
 
@@ -541,6 +545,8 @@ enum What {
     Unused(String),
     /// Color without value.
     Empty,
+    /// Size of a text that nobody can read. It was always accepted.
+    Unreadable,
     /// Wrong value: what is expected.
     Wrong(String),
 }
@@ -566,6 +572,11 @@ impl Problem<'_> {
             What::Empty => format!(
                 "\"{path}\" has no value in {place}: a color is written with quotes, \
                  such as \"#1f5fa8\""
+            ),
+            What::Unreadable => format!(
+                "{place}: {path}: {} gives a text that cannot be read (expected a size \
+                 above 0)",
+                shown(self.value)
             ),
             What::Wrong(expected) => {
                 format!("{place}: {path}: {} {expected}", shown(self.value))
@@ -797,7 +808,22 @@ fn check_value<'a>(
             value,
             what: What::Wrong(expected_of(kind)),
         });
+    } else if matches!(kind, TextSize) && !is_positive(value) {
+        found.push(Problem {
+            path: path.clone(),
+            value,
+            what: What::Unreadable,
+        });
     }
+}
+
+/// Whether a length is above 0.
+fn is_positive(length: &Value) -> bool {
+    let Value::Text(text) = length else {
+        return false;
+    };
+    let text = text.trim();
+    !text.starts_with('-') && text.contains(|c| ('1'..='9').contains(&c))
 }
 
 /// `field`, with the name of a field.
@@ -865,7 +891,7 @@ fn accepts(kind: Kind, value: &Value) -> bool {
                 flag(Some(value)).is_some()
                     || (is_line(value) && NumberingPattern::from_str(text).is_ok())
             }
-            Size => matches!(unit(text), Some("" | "pt" | "mm" | "cm" | "in" | "em")),
+            Size | TextSize => matches!(unit(text), Some("" | "pt" | "mm" | "cm" | "in" | "em")),
             Space => unit(text).is_some(),
             Side | Margins => unit(text).is_some_and(|unit| unit != "fr"),
             Texts | Rows | Macros | Group(_) | OrFalse(_) | OrFlag(_) | OrText(_) => false,
@@ -909,7 +935,7 @@ fn expected_of(kind: Kind) -> String {
         Paper => such("is not a page format", "a4, a5, letter or legal"),
         Lang => such("is not a language code", "fr or pt-BR"),
         Numbering => "is not true, false or a numbering pattern such as \"1.1\"".to_string(),
-        Size => such("is not a length", "11pt, 2.5cm or 1.2em"),
+        Size | TextSize => such("is not a length", "11pt, 2.5cm or 1.2em"),
         Space => such("is not a length", "11pt, 2.5cm, 50%, 1fr or auto"),
         Side => such("is not a length", "2.5cm, 10% or auto"),
         Margins => such("is not a length", "2.5cm or 10%, or one per side"),
