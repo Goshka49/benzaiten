@@ -113,7 +113,7 @@ and nothing else is required.
 ## A short tour
 
 **Settings.** An optional YAML header describes the document. The same keys can be
-shared in an [`benzaiten.yaml`](docs/settings.md#shared-settings-benzaitenyaml) file:
+shared in a [`benzaiten.yaml`](docs/settings.md#shared-settings-benzaitenyaml) file:
 
 ```yaml
 ---

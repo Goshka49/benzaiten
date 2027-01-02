@@ -25,7 +25,7 @@ same PDF.
 | Files | `benzaiten-app-*`: `.exe`, `.dmg`, `.deb`, `.rpm` | In those of the application, or alone in `benzaiten-*`: `.tar.gz`, `.zip` on Windows |
 | Installation | An installer, or a copy to Applications on macOS | [With the application](#the-command-of-the-application), or none: extract the archive |
 | Administrator rights | Only on Linux (`sudo`) | None, except to copy it to a system folder |
-| System | Windows, macOS 11, Ubuntu 22.04, Debian 12 or a recent Fedora, or later | Windows, macOS, any Linux, also without a screen |
+| System | Windows, macOS 11, Ubuntu 22.04, Debian 12 or a recent Fedora, or later | Windows, macOS 11 or later, any Linux, also without a screen |
 | Documents | One at a time | Several at once, or [merged](merge.md) into one PDF |
 | After a change of the file | The preview follows, the PDF is exported with a button | [`--watch`](watch.md) writes the PDF again |
 | Scripts, CI, standard input and output | No | Yes |

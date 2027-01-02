@@ -54,7 +54,8 @@ page (`last-page.md`). No code is needed: see the [keys](#keys-of-a-template).
 | `organization`, `contact`, `notice` | Company texts. |
 | `logo`, `color`, `sidebar` | Visual identity (`sidebar: false` removes the side band). |
 | `font`, `font-size`, `text-color`, `line-spacing`, `paragraph-spacing`, `justify` | Text. Fonts from the `fonts/` subfolder are used. |
-| `headings: { color, underline, font, level-1: { size, color, bold, italic, uppercase, align, above, below } }` | Headings, down to `level-6`. |
+| `headings: { color, underline, font, level-1: { font, size, color, bold, italic, uppercase, underline, align, above, below } }` | Headings, down to `level-6`. |
+| `title-style` | Look of the title at the top of the text, with the same keys as `level-1`. The title of a cover does not follow it. |
 | `toc-title` | Title of the table of contents: a text, or one per language, such as `{ en: "Contents", fr: "Sommaire" }`. Translated when not set. |
 | `toc-style` | Look of this title, with the same keys as `level-1`. |
 | `numbering` | `true`, or a pattern such as `"I.1"`. |
@@ -73,8 +74,8 @@ They also work in `benzaiten.yaml` or in the header of a document, which takes p
 over the template.
 
 The `report` template uses all of them. The `default` template uses those of the text,
-headings, tables, page, header, footer, table of contents, `logo`, `color`,
-`watermark`, `alerts`, `elements` and `labels`. It has no cover, last page, side band,
+headings, tables, page, header, footer, table of contents, `title-style`, `logo`,
+`color`, `watermark`, `alerts`, `elements` and `labels`. It has no cover, last page, side band,
 recipients or revisions. Its logo goes to the header, on the left, unless `header` is
 set: place it then with `$logo$`.
 
@@ -169,7 +170,7 @@ last-page: { background: back.pdf, content: last-page.md, align: bottom left }
 ```
 
 The last form puts text over a background. `align` combines `top`, `bottom`,
-`left`, `right` and `center`.
+`left`, `right` and `center`. `margins` can be added, as in `page`.
 
 Markdown texts, the header and the footer can hold fields: `$title$`, `$author$`,
 `$date$`, `$logo$`, `$page$`, `$pages$`, `$notice$` ("All rights reserved",
