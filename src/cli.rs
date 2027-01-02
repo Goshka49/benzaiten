@@ -239,6 +239,7 @@ fn plan(args: &Args) -> Result<Vec<Job>> {
     }
     if !args.dry_run {
         check_links(args, &jobs)?;
+        check_folder(args)?;
         check_outputs(&jobs)?;
     }
     Ok(jobs)
@@ -271,12 +272,33 @@ fn check_links(args: &Args, jobs: &[Job]) -> Result<()> {
     Ok(())
 }
 
+/// Refuses a PDF in a folder that does not exist: it would only be told after the whole
+/// conversion. The one of `--output new/` is created.
+fn check_folder(args: &Args) -> Result<()> {
+    let Some(output) = args.output.as_deref() else {
+        return Ok(());
+    };
+    if is_standard(output) || output_folder(args).is_some() {
+        return Ok(());
+    }
+    let folder = output.parent().filter(|dir| !dir.as_os_str().is_empty());
+    match folder {
+        Some(folder) if !folder.exists() => bail!(
+            "the folder of the PDF does not exist: {} (create it first)",
+            shown(folder)
+        ),
+        Some(folder) if !folder.is_dir() => bail!("not a folder: {}", shown(folder)),
+        _ => Ok(()),
+    }
+}
+
 /// Refuses to lose an input or a PDF.
 fn check_outputs(jobs: &[Job]) -> Result<()> {
     let sources: HashSet<PathBuf> = jobs
         .iter()
         .flat_map(|job| &job.inputs)
-        .filter(|input| !is_standard(input) && input.exists())
+        // A folder is refused when it is read, with a better message.
+        .filter(|input| !is_standard(input) && input.exists() && !input.is_dir())
         .map(|input| disk::identity(input))
         .collect();
     let mut taken = HashMap::new();
@@ -392,6 +414,13 @@ impl<'a> Run<'a> {
     /// Converts one document. The error names it if there are several.
     fn convert(&mut self, job: &Job) -> Result<()> {
         let name = &job.name;
+        if let Some(folder) = job.inputs.iter().find(|input| input.is_dir()) {
+            bail!(
+                "{} is a folder: give its files, such as `{}`",
+                shown(folder),
+                shown(&folder.join("*.md"))
+            );
+        }
         let inputs = job.inputs.iter().map(|input| Input::read(input));
         let inputs = inputs.collect::<Result<Vec<_>>>()?;
         let document = Document::new(&self.options, &inputs).map_err(|err| {

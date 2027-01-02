@@ -108,6 +108,34 @@ fn typing_errors_in_keys_are_reported() {
 }
 
 #[test]
+fn a_text_without_size_gives_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    for (header, path) in [
+        ("font-size: 0pt", "font-size: \"0pt\""),
+        ("font-size: '0'", "font-size: \"0\""),
+        ("font-size: -10pt", "font-size: \"-10pt\""),
+        (
+            "headings: { level-2: { size: 0.0em } }",
+            "headings.level-2.size: \"0.0em\"",
+        ),
+        ("title-style: { size: 0em }", "title-style.size: \"0em\""),
+    ] {
+        for template in ["default", "report"] {
+            let found = warnings(dir.path(), header, &["-t", template]);
+            let message = format!(
+                "the header of the document: {path} gives a text that cannot be read \
+                 (expected a size above 0)"
+            );
+            assert_eq!(found, [message], "{header}");
+        }
+    }
+    // A line or a space can be empty.
+    let header = "font-size: 0.5pt\nparagraph-spacing: 0pt\ntable: { border-width: 0pt }\n\
+                  headings: { level-1: { size: 1em, above: 0pt, below: 0pt } }";
+    assert!(warnings(dir.path(), header, REPORT).is_empty());
+}
+
+#[test]
 fn custom_keys_give_no_warning() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("c.md"), "$dates$\n").unwrap();

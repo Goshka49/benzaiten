@@ -1220,6 +1220,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
     /// Link, or its text alone if it leads nowhere. Consumes its end.
     fn link(&mut self, url: &str, it: &mut Events<'e>) {
         let internal = self.targets.get(url).cloned();
+        let to_title = matches!(&internal, Some(Some(target)) if target.label == TITLE);
         let blank = internal.is_some() && is_blank(it.content());
         let target = match &internal {
             Some(None) => {
@@ -1230,7 +1231,12 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
                 if wants_number(it.content()) {
                     self.check_number(url, target);
                 }
-                Some(format!("<{}>", target.label))
+                Some(if to_title {
+                    // The template shows the title where it wants.
+                    "(page: 1, x: 0pt, y: 0pt)".to_string()
+                } else {
+                    format!("<{}>", target.label)
+                })
             }
             None if link_problem(url).is_some() => {
                 self.warn_link(url, it);
@@ -1249,7 +1255,8 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         };
         let outer = self.anchors.replace(String::new());
         let start = std::mem::take(&mut self.out);
-        let number_of = internal.as_ref().map(|target| target.label.clone());
+        let numbered = internal.as_ref().filter(|_| !to_title);
+        let number_of = numbered.map(|target| target.label.clone());
         let number_of = std::mem::replace(&mut self.number_of, number_of);
         self.link_text(it);
         self.number_of = number_of;
@@ -1258,6 +1265,9 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
         let anchors = std::mem::replace(&mut self.anchors, outer);
         self.write_anchor(&anchors.unwrap_or_default());
         self.out.push_str(&match internal.filter(|_| blank) {
+            Some(target) if to_title => {
+                format!("#link({address})[{}]", split_text(&target.text))
+            }
             Some(target) => format!(
                 "#benzaiten-ref(\"{}\")[{}]",
                 target.label,
@@ -1271,6 +1281,7 @@ impl<'a, 'e> TypstWriter<'a, 'e> {
     fn check_number(&mut self, url: &str, target: &Target) {
         let missing = match self.searched.get(&target.label) {
             Some(missing) => *missing,
+            None if target.label == TITLE => true,
             None => {
                 let label = &target.label;
                 let probe = format!("missing-probe(benzaiten-is-missing(\"{label}\"))");

@@ -476,3 +476,40 @@ fn references_of_formulas_are_links() {
         );
     }
 }
+
+#[test]
+fn a_link_to_the_title_leads_to_the_start_of_the_document() {
+    use typst::model::Destination;
+    fn starts(frame: &Frame) -> usize {
+        let is_start = |item: &FrameItem| match item {
+            FrameItem::Group(group) => starts(&group.frame),
+            FrameItem::Link(Destination::Position(to), _) => usize::from(to.page.get() == 1),
+            _ => 0,
+        };
+        frame.items().map(|(_, item)| is_start(item)).sum()
+    }
+    let links = "[top](#my-title) [anchor](#a) [part](#part)";
+    let md = format!("# <a id=\"a\"></a>My *title*\n\n## Part\n\n{links}\n");
+    let dir = folder();
+    let input = dir.path().join("doc.md");
+    fs::write(&input, &md).unwrap();
+    let input = input.to_str().unwrap();
+    let args = Args::parse_from(["benzaiten", input, "--template", "report"]);
+    let document = prepare(&args).unwrap();
+    assert!(document.warnings.is_empty(), "{:?}", document.warnings);
+    let doc = compile_doc(&document.source, &document.access, &document.template).unwrap();
+    let count: usize = doc.pages().iter().map(|page| starts(&page.frame)).sum();
+    assert_eq!(count, 2);
+    // The title has no number.
+    let out = render("report", &md.replace("[top]", "[](#my-title) [see #]"));
+    out.shows("My title see #");
+    assert_eq!(out.warnings.len(), 2, "{:?}", out.warnings);
+    assert!(out.warnings[0].contains("link to something without a number: #my-title"));
+    // A section with the same name was found before the title.
+    let out = render("report", "# Same\n\n## Same\n\n[](#same) [x](#same-1)\n");
+    assert!(
+        out.warnings.iter().any(|w| w.contains("#same-1")),
+        "{:?}",
+        out.warnings
+    );
+}

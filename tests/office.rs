@@ -996,3 +996,439 @@ fn images_of_the_cover_are_described_or_decorative() {
         panic!("{errors:?}");
     }
 }
+
+/// Line that holds the image `logo`, 100pt wide and 60pt high.
+const TALL: &str = "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"p\" xmlns:a=\"a\" xmlns:pic=\"c\">\
+     <wp:extent cx=\"1270000\" cy=\"762000\"/><a:graphic><a:graphicData><pic:pic><pic:blipFill>\
+     <a:blip r:embed=\"logo\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline>\
+     </w:drawing></w:r></w:p>";
+
+#[test]
+fn a_tall_header_pushes_the_text_of_the_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let last = "<w:p><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>Goodbye</w:t></w:r></w:p>";
+    let model = word_with(dir.path(), &format!("{COVER}{BODY}{last}"), "", TALL);
+    let (_, settings) = import(dir.path(), &model);
+    // The header starts at 36pt, and its image is 60pt high.
+    let tops: Vec<f64> = settings
+        .lines()
+        .filter_map(|l| {
+            l.trim()
+                .strip_prefix("margins: { top: ")?
+                .split("pt")
+                .next()
+        })
+        .map(|top| top.parse().unwrap())
+        .collect();
+    assert_eq!(tops.len(), 3, "{settings}");
+    assert!(tops.iter().all(|top| *top >= 96.0), "{settings}");
+}
+
+/// Table of one column, whose first cell has a color.
+fn cells(cells: &[&str]) -> String {
+    let fill = "<w:tcPr><w:shd w:fill=\"D9E2F3\"/></w:tcPr>";
+    let rows = cells
+        .iter()
+        .enumerate()
+        .map(|(i, cell)| {
+            let fill = if i == 0 { fill } else { "" };
+            format!("<w:tr><w:tc>{fill}{cell}</w:tc></w:tr>")
+        })
+        .collect::<String>();
+    format!("<w:tbl><w:tblGrid><w:gridCol w:w=\"6000\"/></w:tblGrid>{rows}</w:tbl>")
+}
+
+#[test]
+fn a_cover_can_be_laid_out_in_a_table() {
+    const BREAK: &str = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
+    let title = "<w:p>@\"Titre\"/></w:pPr><w:r><w:t>Sample title</w:t></w:r></w:p>";
+    let large = "<w:p><w:r><w:rPr><w:sz w:val=\"48\"/></w:rPr><w:t>Sample title</w:t></w:r></w:p>";
+    let other = "<w:p><w:r><w:t>Quality</w:t></w:r></w:p>";
+    let drawing = "<w:p><w:r><w:pict><v:rect style=\"width:50pt;height:50pt\" \
+                   fillcolor=\"#123456\"/></w:pict></w:r></w:p>";
+    let heading = "<w:p>@\"Titre1\"/></w:pPr><w:r><w:t>Sample part</w:t></w:r></w:p>";
+    for (parts, is_cover) in [
+        (vec![title, other], true),
+        (vec![other, large, drawing], true),
+        (vec![other, drawing], false),
+        (vec![large, other], false),
+        (vec![other, large, drawing, heading], false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word(dir.path(), &format!("{}{BREAK}{BODY}", cells(&parts)));
+        let (_, settings) = import(dir.path(), &model);
+        assert_eq!(!settings.contains("cover: false"), is_cover, "{settings}");
+        // The color of a cell of the cover is not the one of the tables.
+        assert_eq!(!settings.contains("d9e2f3"), is_cover, "{settings}");
+        let pages = pages(dir.path());
+        assert!(pages[0].contains("My plan"), "{pages:?}");
+        assert_eq!(pages[0].contains("Quality"), is_cover, "{pages:?}");
+    }
+}
+
+/// What `header.typ` says of each cell, without its look.
+fn grid_cells(folder: &Path) -> Vec<String> {
+    let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+    let cells = header.split("grid.cell(").skip(1);
+    cells
+        .map(|cell| {
+            let options = cell.split(")[").next().unwrap();
+            options.split(", stroke").next().unwrap().to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn merged_cells_take_several_rows() {
+    let cell = |merge: &str, text: &str| {
+        format!("<w:tc><w:tcPr>{merge}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+    };
+    let (start, next) = ("<w:vMerge w:val=\"restart\"/>", "<w:vMerge/>");
+    let wide = "<w:gridSpan w:val=\"2\"/>";
+    let rows = [
+        [cell(start, "Mark"), cell("", "Name"), cell(start, "Side")],
+        [cell(next, "hidden"), cell("", "Code"), cell(next, "")],
+        // A merged cell of another width is a cell of its own.
+        [
+            cell(next, ""),
+            cell(&format!("{wide}{next}"), "Alone"),
+            String::new(),
+        ],
+    ];
+    let rows: String = rows
+        .map(|r| format!("<w:tr>{}</w:tr>", r.concat()))
+        .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let model = word_with(dir.path(), BODY, "", &format!("<w:tbl>{rows}</w:tbl>"));
+    let (folder, _) = import(dir.path(), &model);
+    let expected = [
+        "align: top, x: 0, y: 0, rowspan: 3",
+        "align: top, x: 1, y: 0",
+        "align: top, x: 2, y: 0, rowspan: 2",
+        "align: top, x: 1, y: 1",
+        "align: top, x: 1, y: 2, colspan: 2",
+    ];
+    assert_eq!(grid_cells(&folder), expected);
+    let text = pages(dir.path()).concat();
+    for word in ["Mark", "Name", "Side", "Code", "Alone"] {
+        assert!(text.contains(word), "{text}");
+    }
+    assert!(!text.contains("hidden"), "{text}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let cell = |spans: &str, text: &str| {
+        format!("<table:table-cell {spans}><text:p>{text}</text:p></table:table-cell>")
+    };
+    let covered = "<table:covered-table-cell/>";
+    let rows = [
+        [
+            cell("table:number-rows-spanned=\"2\"", "Mark"),
+            cell("", "Name"),
+        ],
+        [covered.to_string(), cell("", "Code")],
+    ];
+    let rows = rows.map(|r| format!("<table:table-row>{}</table:table-row>", r.concat()));
+    let header = format!(
+        "<style:header><table:table><table:table-column table:number-columns-repeated=\"2\"/>{}\
+         </table:table></style:header>",
+        rows.concat()
+    );
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    let model = libre(dir.path(), "", &header, body);
+    let (folder, _) = import(dir.path(), &model);
+    let expected = [
+        "align: top, x: 0, y: 0, rowspan: 2",
+        "align: top, x: 1, y: 0",
+        "align: top, x: 1, y: 1",
+    ];
+    assert_eq!(grid_cells(&folder), expected);
+    let text = pages(dir.path()).concat();
+    for word in ["Mark", "Name", "Code"] {
+        assert!(text.contains(word), "{text}");
+    }
+}
+
+/// Same as `import`, with the notes shown to the user.
+fn import_notes(dir: &Path, model: &Path) -> String {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_benzaiten"))
+        .args(["--new-template".as_ref(), dir.join("brand").as_os_str()])
+        .args(["--from".as_ref(), model.as_os_str()])
+        .output()
+        .unwrap();
+    let notes = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{notes}");
+    notes
+}
+
+#[test]
+fn only_the_title_replaces_a_text_of_the_page() {
+    let simple = |style: &str| {
+        format!(
+            "<w:p><w:fldSimple w:instr=' STYLEREF {style} '><w:r><w:t>Sample</w:t></w:r>\
+             </w:fldSimple></w:p>"
+        )
+    };
+    let part = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let long = |style: &str| {
+        format!(
+            "<w:p>{}<w:r><w:instrText>STYLEREF {style}</w:instrText></w:r>{}\
+             <w:r><w:t>Sample</w:t></w:r>{}</w:p>",
+            part("begin"),
+            part("separate"),
+            part("end")
+        )
+    };
+    for (style, is_title) in [
+        ("Titre", true),
+        ("\"Title\" \\* MERGEFORMAT", true),
+        ("\"Titre 1\"", false),
+        ("\"heading 1\" \\n", false),
+        ("1", false),
+        ("\\n 1", false),
+        ("\"Unknown\"", false),
+    ] {
+        for field in [simple(style), long(style)] {
+            let dir = tempfile::tempdir().unwrap();
+            let header = format!("<w:p><w:r><w:t>Kept</w:t></w:r></w:p>{field}");
+            let model = word_with(dir.path(), BODY, "", &header);
+            let notes = import_notes(dir.path(), &model);
+            assert_eq!(
+                !notes.contains("shows the text of the style"),
+                is_title,
+                "{notes}"
+            );
+            let header = std::fs::read_to_string(dir.path().join("brand/header.typ")).unwrap();
+            assert_eq!(header.contains("\\$title\\$"), is_title, "{style} {header}");
+            assert!(
+                header.contains("Kept") && !header.contains("Sample"),
+                "{header}"
+            );
+        }
+    }
+
+    let styles = "<style:style style:name=\"Title\" style:family=\"paragraph\"/>";
+    let style_ref =
+        |name: &str| format!("<text:style-ref text:ref-name=\"{name}\">Sample</text:style-ref>");
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    for (field, note) in [
+        (style_ref("Title"), ""),
+        (style_ref("Heading 1"), "the style \"Heading 1\""),
+        (
+            "<text:chapter>Sample</text:chapter>".to_string(),
+            "the current chapter",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let header = format!("<style:header><text:p>Kept {field}</text:p></style:header>");
+        let model = libre(dir.path(), styles, &header, body);
+        let notes = import_notes(dir.path(), &model);
+        let header = std::fs::read_to_string(dir.path().join("brand/header.typ")).unwrap();
+        assert_eq!(header.contains("\\$title\\$"), note.is_empty(), "{header}");
+        assert!(
+            header.contains("Kept") && !header.contains("Sample"),
+            "{header}"
+        );
+        assert_eq!(
+            notes.contains("it is left out"),
+            !note.is_empty(),
+            "{notes}"
+        );
+        assert!(notes.contains(note), "{notes}");
+    }
+}
+
+#[test]
+fn settings_that_are_lost_are_told() {
+    const NOTES: [&str; 6] = [
+        "an image of the model is not in its file",
+        "the borders of the pages",
+        "the columns of the model",
+        "the small capitals",
+        "the page numbers of the model have another format",
+        "the page numbers of the model do not count all the pages",
+    ];
+    let check = |notes: &str, expected: &[usize]| {
+        for (i, note) in NOTES.iter().enumerate() {
+            let count = usize::from(expected.contains(&i));
+            assert_eq!(notes.matches(note).count(), count, "{note}: {notes}");
+        }
+    };
+    let borders = |kind: &str| {
+        format!(
+            "<w:pgBorders><w:top w:val=\"{kind}\" w:sz=\"4\"/>\
+             <w:left w:val=\"{kind}\" w:sz=\"4\"/></w:pgBorders>"
+        )
+    };
+    let small = "<w:p><w:r><w:rPr><w:smallCaps/></w:rPr><w:t>Small</w:t></w:r></w:p>";
+    let field = |switch: &str| {
+        format!(
+            "<w:p><w:fldSimple w:instr='PAGE {switch}'><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>"
+        )
+    };
+    let linked = TALL.replace("r:embed=\"logo\"", "r:link=\"logo\"");
+    let missing = TALL.replace("\"logo\"", "\"none\"");
+    let old = "<w:p><w:r><w:pict><v:shape style=\"width:9pt;height:9pt\">\
+               <v:imagedata r:id=\"none\"/></v:shape></w:pict></w:r></w:p>";
+    for (section, header, expected) in [
+        // Settings of ordinary models.
+        (
+            borders("none")
+                + "<w:pgNumType w:fmt=\"decimal\" w:start=\"1\"/><w:cols w:num=\"1\" w:space=\"708\"/>",
+            format!("{TALL}{}", field("\\* MERGEFORMAT")),
+            vec![],
+        ),
+        (String::new(), linked + &missing, vec![0]),
+        (String::new(), old.to_string(), vec![0]),
+        (borders("single"), String::new(), vec![1]),
+        ("<w:cols w:num=\"2\"/>".to_string(), String::new(), vec![2]),
+        (String::new(), small.repeat(2), vec![3]),
+        (String::new(), field("\\* roman"), vec![4]),
+        (
+            "<w:pgNumType w:fmt=\"lowerRoman\" w:start=\"0\"/>".to_string(),
+            field("\\* roman"),
+            vec![4, 5],
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word_with(dir.path(), BODY, "", &header);
+        extend(&model, &[], &[], &section);
+        check(&import_notes(dir.path(), &model), &expected);
+        pages(dir.path());
+    }
+    // A heading of the model, and a sample text that is not kept.
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/>\
+                  <w:rPr><w:smallCaps/></w:rPr></w:style>";
+    for (styles, expected) in [(styles, vec![3]), ("", vec![])] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = word_with(dir.path(), &format!("{BODY}{small}"), styles, "");
+        check(&import_notes(dir.path(), &model), &expected);
+    }
+
+    let layout = "fo:margin=\"2cm\"/>";
+    let number = "<style:footer><text:p>@</text:p></style:footer>";
+    for (own, field, expected) in [
+        ("fo:margin=\"2cm\" fo:border=\"none\" style:num-format=\"1\"/>", "<text:page-number/>", vec![]),
+        ("fo:margin=\"2cm\" fo:border=\"1pt solid #000000\"/>", "", vec![1]),
+        (
+            "fo:margin=\"2cm\"><style:columns fo:column-count=\"2\"/></style:page-layout-properties>",
+            "",
+            vec![2],
+        ),
+        ("fo:margin=\"2cm\" style:num-format=\"i\"/>", "<text:page-number/>", vec![4]),
+        (layout, "<text:page-number style:num-format=\"A\"/>", vec![4]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "<text:h text:outline-level=\"1\">A</text:h>";
+        let model = libre(dir.path(), "", &number.replace('@', field), body);
+        change(&model, layout, own);
+        check(&import_notes(dir.path(), &model), &expected);
+    }
+}
+
+/// Replaces a text in all the parts of a model.
+fn change(model: &Path, from: &str, to: &str) {
+    let mut old = zip::ZipArchive::new(std::fs::File::open(model).unwrap()).unwrap();
+    let mut parts = Vec::new();
+    for i in 0..old.len() {
+        let mut part = old.by_index(i).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut part, &mut text).unwrap();
+        parts.push((part.name().unwrap().to_string(), text.replace(from, to)));
+    }
+    let parts: Vec<_> = (parts.iter())
+        .map(|(name, text)| (name.as_str(), text.clone()))
+        .collect();
+    archive(model, &parts);
+}
+
+#[test]
+fn margins_of_libreoffice_hold_the_header_and_the_borders() {
+    let header = "<style:header><text:p>Kept</text:p></style:header>";
+    let body = "<text:h text:outline-level=\"1\">A</text:h>";
+    let turned = "fo:page-width=\"29.7cm\" fo:page-height=\"21cm\"";
+    for (size, margins, expected, start) in [
+        // The header is above the text of the landscape page: on the right here.
+        (
+            turned,
+            "fo:margin-top=\"40pt\" fo:margin-right=\"80pt\" fo:margin-bottom=\"60pt\" \
+             fo:margin-left=\"100pt\"",
+            "{ top: 100pt, right: 54.4pt, bottom: 80pt, left: 60pt }",
+            "top: 40pt",
+        ),
+        (
+            "fo:page-width=\"21cm\" fo:page-height=\"29.7cm\"",
+            "fo:margin=\"20pt\" fo:border=\"2pt solid #000000\" fo:padding=\"10pt\" \
+             fo:padding-left=\"30pt\"",
+            "{ top: 46.4pt, right: 32pt, bottom: 32pt, left: 52pt }",
+            "top: 32pt",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = libre(dir.path(), "", header, body);
+        change(
+            &model,
+            "fo:page-width=\"21cm\" fo:page-height=\"29.7cm\"",
+            size,
+        );
+        change(&model, "fo:margin=\"2cm\"", margins);
+        let (folder, settings) = import(dir.path(), &model);
+        assert!(settings.contains(expected), "{settings}");
+        let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+        assert!(header.contains(start), "{header}");
+    }
+}
+
+#[test]
+fn controls_of_libreoffice_give_default_values() {
+    let control = |more: &str, label: &str, text: &str| {
+        format!(
+            "<text:p><text:content-control {more} text:alias=\"{label}\">\
+             <text:span>{text}</text:span></text:content-control></text:p>"
+        )
+    };
+    let waiting = "text:showing-place-holder=\"true\"";
+    let body = [
+        control(waiting, "Confidentiality", "Choose"),
+        control("", "Subtitle", "Yearly: review"),
+        control("", "Confidentiality", "Internal"),
+        control("", "Subtitle", "Another"),
+        "<text:h text:outline-level=\"1\">A</text:h>".to_string(),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let model = libre(dir.path(), "", "", &body.concat());
+    let (_, settings) = import(dir.path(), &model);
+    assert!(
+        settings.contains("\nsubtitle: \"Yearly: review\""),
+        "{settings}"
+    );
+    assert!(
+        settings.contains("\nconfidential: \"Internal\""),
+        "{settings}"
+    );
+}
+
+#[test]
+fn lengths_of_word_with_a_unit_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"H2\"><w:name w:val=\"heading 2\"/>\
+                  <w:rPr><w:sz w:val=\"17pt\"/></w:rPr></w:style>";
+    let line =
+        "<w:p><w:pPr><w:spacing w:line=\"18pt\" w:lineRule=\"auto\" w:before=\"1in\"/></w:pPr>\
+                <w:r><w:t>Kept</w:t></w:r></w:p>";
+    let model = word_with(dir.path(), BODY, styles, line);
+    change(
+        &model,
+        "w:w=\"12240\" w:h=\"15840\"",
+        "w:w=\"419.5pt\" w:h=\"595.3pt\"",
+    );
+    change(&model, "w:right=\"720\"", "w:right=\"2cm\"");
+    let (folder, settings) = import(dir.path(), &model);
+    for expected in ["format: a5", "right: 56.69pt", "level-2: { size: 17pt"] {
+        assert!(settings.contains(expected), "{expected}: {settings}");
+    }
+    let header = std::fs::read_to_string(folder.join("header.typ")).unwrap();
+    assert!(
+        header.contains("above: 72pt, below: 6pt, line: 1.5"),
+        "{header}"
+    );
+}

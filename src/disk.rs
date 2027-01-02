@@ -4,10 +4,18 @@
 //! `C:\brand\logo.png` becomes `/@disk/C:/brand/logo.png`. Folders are kept, so
 //! that a `.typ` file can still name its neighbors by relative path.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+
+use unicode_normalization::UnicodeNormalization;
 
 /// Prefix of these files in the virtual tree.
 const PREFIX: &str = "/@disk/";
+/// The same for a photo whose extension is the one of another format, and what follows
+/// its path. Typst believes the extension first: it looks at the content when there is
+/// none.
+const PHOTO: &str = "/@photo/";
+const PHOTO_END: &str = "/photo";
 /// Starts what stands for a `\` in a file name, which is allowed outside Windows,
 /// and for this character itself.
 const MARK: &str = "\u{f05c}";
@@ -19,9 +27,20 @@ pub fn virtual_path(path: &Path) -> String {
     to_virtual(&path.to_string_lossy(), cfg!(windows))
 }
 
+/// The same for a photo whose format is the one of its content, whatever its name says.
+pub fn photo_path(path: &Path) -> String {
+    let path = virtual_path(path);
+    let path = path.strip_prefix(PREFIX).unwrap_or(&path);
+    format!("{PHOTO}{path}{PHOTO_END}")
+}
+
 /// Path on disk of a virtual path, `None` if it is not one of these files.
 pub fn real_path(path: &str) -> Option<PathBuf> {
-    to_real(path, cfg!(windows)).map(PathBuf::from)
+    let photo = path
+        .strip_prefix(PHOTO)
+        .and_then(|path| path.strip_suffix(PHOTO_END));
+    let path = photo.map_or(path.into(), |path| Cow::from(format!("{PREFIX}{path}")));
+    to_real(&path, cfg!(windows)).map(PathBuf::from)
 }
 
 fn to_virtual(path: &str, windows: bool) -> String {
@@ -73,6 +92,16 @@ pub fn read(path: &Path) -> std::io::Result<Vec<u8>> {
         std::io::ErrorKind::InvalidInput,
         "not an ordinary file",
     ))
+}
+
+/// Other ways to write the same name. An accented letter is one character or two, and
+/// some systems and archives change one into the other.
+pub fn other_forms(name: &str) -> Vec<String> {
+    if name.is_ascii() {
+        return Vec::new();
+    }
+    let forms = [name.nfc().collect::<String>(), name.nfd().collect()];
+    forms.into_iter().filter(|form| form != name).collect()
 }
 
 /// Path that is the same for all the ways to write the place of a file, which may
@@ -152,5 +181,17 @@ mod tests {
             assert_eq!(there_and_back(path, false).1, path);
         }
         assert_eq!(to_real("/images/logo.png", false), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_photo_has_no_extension_for_typst() {
+        let path = Path::new("/home/me/a\\b/logo.jpg");
+        let photo = photo_path(path);
+        assert_eq!(Path::new(&photo).extension(), None);
+        assert_eq!(real_path(&photo).as_deref(), Some(path));
+        // A file with this name.
+        let path = Path::new("/home/logo.jpg/photo");
+        assert_eq!(real_path(&virtual_path(path)).as_deref(), Some(path));
     }
 }

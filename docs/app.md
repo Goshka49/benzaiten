@@ -172,8 +172,9 @@ a color set in the document does not change here.
 
 **Save.** Nothing changes in your template before "Save" (Ctrl+S, or ⌘S on macOS). The
 comments that you wrote in `template.yaml` stay. If something is not saved, the
-application asks before it closes. It also asks before it replaces a file that another
-program has changed in the meantime.
+application asks before it closes. It also asks when a value was not accepted (in red), as
+"Save" cannot keep it, and before it replaces a file that another program has changed in the
+meantime.
 
 ## Limits
 

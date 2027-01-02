@@ -350,6 +350,33 @@ fn paths_are_relative_to_the_document() {
 }
 
 #[test]
+fn an_accent_can_be_written_in_two_ways() {
+    let (one, two) = ("sch\u{e9}ma.png", "sche\u{301}ma.png");
+    for (disk, asked) in [(one, two), (two, one)] {
+        let home = Home::new();
+        home.write(&format!("docs/{disk}"), PNG);
+        home.write(&format!("other/{disk}"), PNG);
+        let encoded = asked
+            .replace('\u{e9}', "%C3%A9")
+            .replace('\u{301}', "%CC%81");
+        for image in [asked, &encoded] {
+            home.accepts(&format!("![a]({image})\n"), &[]);
+            let out = home.run(&format!("![a](../other/{image})\n"), &[]);
+            assert!(
+                out.err.contains("outside the document folder"),
+                "{}",
+                out.err
+            );
+        }
+        home.accepts(
+            &format!("---\ntemplate: report\nlogo: {asked}\ncover: {asked}\n---\n# T\n"),
+            &[],
+        );
+        home.refuses(&format!("---\nlogo: ../other/{asked}\n---\n# T\n"), &[]);
+    }
+}
+
+#[test]
 fn a_document_does_not_read_the_folder_of_another_one() {
     let home = Home::new();
     let page = |path: &str| format!("#let page(meta) = [#read(\"{path}\").len()]\n");

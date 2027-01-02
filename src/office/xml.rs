@@ -32,9 +32,19 @@ pub(super) fn number(value: Option<&str>) -> Option<f64> {
     (number.abs() < 1e12).then_some(number)
 }
 
+/// Length of Word in points. It is in `part`s of a point, or written with its unit
+/// in the strict form of the format.
+pub(super) fn measure(value: Option<&str>, part: f64) -> Option<f64> {
+    let value = value?.trim();
+    if value.ends_with(|c: char| c.is_ascii_alphabetic()) {
+        return length(value);
+    }
+    number(Some(value)).map(|v| v / part)
+}
+
 /// Length of Word in points: it is in twentieths of a point.
 pub(super) fn twips(value: Option<&str>) -> Option<f64> {
-    number(value).map(|v| v / 20.0)
+    measure(value, 20.0)
 }
 
 /// Font size in points. Word stops at 1638.
@@ -86,7 +96,7 @@ pub(super) fn length(value: &str) -> Option<f64> {
         "cm" => 72.0 / 2.54,
         "mm" => 72.0 / 25.4,
         "in" => 72.0,
-        "pc" => 12.0,
+        "pc" | "pi" => 12.0,
         "px" => 0.75,
         _ => return None,
     };
@@ -116,6 +126,17 @@ mod tests {
         assert_eq!(length("0"), Some(0.0));
         assert!((length("2.54cm").unwrap() - 72.0).abs() < 1e-9);
         assert!((length("25.4mm").unwrap() - 72.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lengths_of_word_can_have_a_unit() {
+        assert_eq!(twips(Some("240")), Some(12.0));
+        assert_eq!(twips(Some("-12.5pt")), Some(-12.5));
+        assert_eq!(twips(Some("1in")), Some(72.0));
+        assert_eq!(measure(Some("21"), 2.0), Some(10.5));
+        for value in ["auto", "50%", "", "nan", "inf"] {
+            assert_eq!(twips(Some(value)), None, "{value}");
+        }
     }
 
     #[test]

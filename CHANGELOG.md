@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.8.2
+
+### Changed
+
+- A document that shows the same image many times takes much less memory and time.
+- A missing output folder is told before the conversion, and not after it.
+- A link to the title of the document leads to its first page when the template takes the
+  title out of the text.
+- Code whose lines are too long because of tabs or of Chinese, Japanese or Korean
+  characters goes to a landscape page.
+- A size of text of zero or less, such as `font-size: 0pt`, gives a warning: the text
+  cannot be read.
+- `--new-template --from` names what the template cannot take over: borders and columns of
+  the pages, small capitals, page numbers such as `i, ii, iii` or that do not start at 1,
+  and images that the model only links to. A field that shows the current chapter is left
+  out, with a note: it was replaced with the title of the document, or kept the sample text.
+
+### Fixed
+
+- The rows of a table with a citation were printed on top of each other when it was taller
+  than a page, and a wide one stayed in portrait.
+- A table of more than 2,000 cells with a citation could stop the conversion ("citation
+  could not be located").
+- A block that cannot be measured no longer changes the layout of the others.
+- The template editor asks before it closes when a value was not accepted, instead of losing
+  it without a word. A refused value is no longer counted once its setting was changed in
+  another way.
+- In the template editor, areas of a header or footer, and parts of a cover or last page,
+  that are changed quickly one after the other are all kept.
+- The application shows the whole path of the folder that it offers to allow, no longer opens
+  a document dropped behind a question, and explains all the names that a template cannot
+  have.
+- A photo whose extension is the one of another format, such as a PNG named `.jpg`, is
+  shown, also as a logo or a cover. For an SVG or a PDF with a wrong extension, the message
+  tells how to rename it.
+- An image or a file of the settings whose name has accents is found when the disk writes
+  them in another form, as some archives made on macOS do.
+- Clearer messages for a file that is not UTF-8, a folder given as input, a PDF image
+  protected by a password, `none` given with another PDF standard, files attached to a PDF/A
+  that refuses them, and a heading made of an image alone with PDF/UA.
+- The fonts of the system are searched once, and not twice, for a diagram with an installed
+  font.
+- `--new-template --from`: the text of the cover and of the last page no longer goes over a
+  tall header or footer, a cover laid out in a table is found, and cells merged over several
+  rows are kept.
+- `--new-template --from` a LibreOffice document: the margins are right for landscape pages
+  with a header or a footer and for pages with borders, and the subtitle and the
+  confidentiality level become default values.
+- `--new-template --from` a Word document saved as Strict Open XML: the sizes written with a
+  unit are read.
+
 ## 0.8.1
 
 ### Security

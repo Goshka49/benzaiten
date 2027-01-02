@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use roxmltree::Node;
 
-use super::{LocalName, Reader, Rels};
+use super::{LocalName, Reader, Rels, NO_FILE};
 use crate::office::model::{Block, Fill, Par, Placed, Run, Segment, Shape, Stroke, TextStyle};
 use crate::office::preset;
 use crate::office::read::{
@@ -227,6 +227,8 @@ impl Reader<'_> {
                     width,
                     height,
                 ));
+            } else if target.is_none() {
+                out.push(left_out(NO_FILE, (x, y, width, height)));
             }
             return;
         }

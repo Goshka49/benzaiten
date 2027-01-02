@@ -16,7 +16,7 @@ use crate::{
     storage, Options,
 };
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
 
 /// Default Typst style, entirely replaced by `--style`.
@@ -42,6 +42,10 @@ pub const DEFAULT_STYLE: &str = include_str!("../assets/style.typ");
 /// table is measured here without them only: Typst does it again at each pass on
 /// the document, and keeps every result. `sample` stands for a long table then, and
 /// `split` tells that its long words are not split yet.
+///
+/// Typst only knows the text of a citation that is in the document: a copy that is only
+/// measured would stop it. `benzaiten-cited` is the rule that writes something about as
+/// wide there, from how the style writes a citation (`look`).
 ///
 /// A pattern is read once, not for each element: it takes as much time and memory
 /// as the layout of a page.
@@ -78,15 +82,44 @@ const PRELUDE: &str = r#"#let benzaiten-word = regex("[^\s\u{200b}]{2,}")
   if page-width != auto and width > 0.85 * page-width { return benzaiten-split(word) }
   box(layout(size => if width <= size.width { word } else { benzaiten-split(word) }))
 }
-#let benzaiten-column-width(cells) = measure(table(columns: 1, ..cells)).width
+#let benzaiten-cited(look) = it => {
+  let key = str(it.key)
+  // The real names are not known here.
+  let name = if key.len() > 14 { key } else { "Abcdef & Abcde" }
+  let detail = if it.supplement in (none, auto) { none } else [, #it.supplement]
+  if it.form == none { none
+  } else if it.form == "year" { [0000]
+  } else if it.form in ("author", "full") { name
+  } else if look == "note" { super[00]
+  } else if look == "mark" {
+    if it.form == "prose" [#name ]
+    [\[00#detail\]]
+  } else if it.form == "prose" { [#name (0000#detail)]
+  } else if look == "author" { [(#name#detail)]
+  } else { [(#name, 0000#detail)] }
+}
+// What is measured for `it`, with this rule for its citations.
+#let benzaiten-stand-in(it, cited) = if cited == none { it } else {
+  show cite: cited
+  it
+}
+// Cell of a header. At the end of a page, Typst lays out a header that it then moves to
+// the next one: a citation there is not in the document either.
+#let benzaiten-header-cell(look, body) = context {
+  if query(here()) != () { return body }
+  benzaiten-stand-in(body, benzaiten-cited(look))
+}
+#let benzaiten-column-width(cells, cited: none) = {
+  measure(benzaiten-stand-in(table(columns: 1, ..cells), cited)).width
+}
 #let benzaiten-min-widths(words) = words.map(benzaiten-column-width)
-#let benzaiten-limits(words, it) = {
+#let benzaiten-limits(words, it, cited: none) = {
   let count = words.len()
   let cells = it.children.map(c => if c.func() == table.header { c.children } else { (c,) }).join()
   let min = benzaiten-min-widths(words)
   let max = range(count).map(i => {
     let column = range(i, cells.len(), step: count).map(n => cells.at(n))
-    calc.max(min.at(i), benzaiten-column-width(column))
+    calc.max(min.at(i), benzaiten-column-width(column, cited: cited))
   })
   (min, max, benzaiten-column-width(([],)))
 }
@@ -100,13 +133,13 @@ const PRELUDE: &str = r#"#let benzaiten-word = regex("[^\s\u{200b}]{2,}")
   }
   at(a)
 }
-#let benzaiten-table(words, it, sizes: (), sample: none, split: true) = layout(size => {
+#let benzaiten-table(words, it, sizes: (), sample: none, look: "mark", split: true) = layout(size => {
   let room = size.width
-  let known = if sample == none { it } else { sample }
-  let (natural, ..limits) = if sizes != () { sizes } else { (measure(known).width,) }
+  let (known, cited) = if sample == none { (it, none) } else { (sample, benzaiten-cited(look)) }
+  let (natural, ..limits) = if sizes != () { sizes } else { (measure(benzaiten-stand-in(known, cited)).width,) }
   if natural <= room + 0.01pt { return it }
   let (children, ..options) = it.fields()
-  let (min, max, inset) = if limits != () { limits } else { benzaiten-limits(words, known) }
+  let (min, max, inset) = if limits != () { limits } else { benzaiten-limits(words, known, cited: cited) }
   if min.sum() <= room { return table(..options, columns: benzaiten-share(min, max, room), ..children) }
   let widths = benzaiten-share(min.map(_ => 0pt), min, room)
   if not split { return table(..options, columns: widths, ..children) }
@@ -245,6 +278,9 @@ fn elements(meta: &Metadata) -> String {
 /// Name of the settings file shared by a folder of documents.
 pub const CONFIG_FILE: &str = "benzaiten.yaml";
 
+/// Advice for a file in another encoding, such as the one of an old text editor.
+const NOT_UTF8: &str = "the file is not UTF-8 text: save it again with the UTF-8 encoding";
+
 /// Markdown to convert, from a file or from another source.
 pub struct Input {
     /// File, unless it is the standard input.
@@ -276,8 +312,7 @@ impl Input {
         if !path.exists() {
             bail!("input file does not exist: {}", path.display());
         }
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
+        let text = read_text(path).with_context(|| format!("cannot read {}", path.display()))?;
         let base_dir = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -309,6 +344,14 @@ impl Input {
             base_dir,
         })
     }
+}
+
+/// Text of a file.
+fn read_text(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => anyhow!("{NOT_UTF8}"),
+        _ => e.into(),
+    })
 }
 
 /// Document ready to compile.
@@ -369,8 +412,7 @@ fn load_user_config() -> Result<(Metadata, PathBuf)> {
 
 /// Settings of a file, and the folder their paths are relative to.
 fn read_config(path: &Path) -> Result<(Metadata, PathBuf)> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let text = read_text(path).with_context(|| format!("cannot read {}", path.display()))?;
     let config = meta::parse_file(&text).with_context(|| path.display().to_string())?;
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     Ok((config, dir))
@@ -678,10 +720,9 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     meta.set("lang", Value::Text(lang.clone()));
     settings::check(&sources, &meta, &template, &access, &mut meta_warnings)?;
     let style = match &options.style {
-        Some(path) => Some(
-            std::fs::read_to_string(path)
-                .with_context(|| format!("cannot read style {}", path.display()))?,
-        ),
+        Some(path) => {
+            Some(read_text(path).with_context(|| format!("cannot read style {}", path.display()))?)
+        }
         None => None,
     };
 
@@ -798,14 +839,17 @@ fn build(options: &Options, inputs: &[Input]) -> Result<Document> {
     let has_code = style.is_some() || template.has_code();
     let reads_document =
         style.as_deref().is_some_and(layout::reads_document) || template_reads_document(&template);
+    let look = opts.bibliography.is_set().then(|| opts.bibliography.look());
     // A failure is left to the final compilation, which knows its line.
     let measure = |layouts: &mut [BlockLayout], which: &[usize], before: &str, goal| {
-        let asked = which.iter().map(|&i| probes[i].as_str());
-        let markup = layout::probe_markup(asked, !has_code, goal == Use::Blocks);
-        let source = build(&format!("{before}{markup}"));
-        let doc = compile::compile_step(&source, goal, &access, &template);
-        let found = doc.map(|doc| layout::read(&doc)).unwrap_or_default();
-        for (&i, found) in which.iter().zip(found) {
+        let found = layout::measure_each(which, |which| {
+            let asked = which.iter().map(|&i| probes[i].as_str());
+            let markup = layout::probe_markup(asked, !has_code, goal == Use::Blocks, look);
+            let source = build(&format!("{before}{markup}"));
+            let doc = compile::compile_step(&source, goal, &access, &template);
+            doc.ok().map(|doc| layout::read(&doc))
+        });
+        for (i, found) in found {
             layouts[i] = found;
         }
     };

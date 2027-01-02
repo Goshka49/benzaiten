@@ -114,7 +114,7 @@ impl<'e> TypstWriter<'_, 'e> {
         }
         let access = self.opts.access.with(&self.opts.base_dir);
         let (source, path) = self.image_path(&image.dest, &access)?;
-        check_image(&source, &path, &access)?;
+        let source = check_image(&source, &path, &access)?;
         if !self.files.contains(&path) {
             self.files.extend(image_files(&path, &access));
         }
@@ -131,7 +131,15 @@ impl<'e> TypstWriter<'_, 'e> {
         access: &Access,
     ) -> Result<(String, PathBuf), &'static str> {
         let mut problem = "missing image";
-        for candidate in [dest.to_string(), decode(dest)] {
+        let mut candidates = vec![dest.to_string(), decode(dest)];
+        candidates.dedup();
+        // The name on the disk can have its accents in another form.
+        let others: Vec<String> = candidates
+            .iter()
+            .flat_map(|name| disk::other_forms(name))
+            .collect();
+        candidates.extend(others);
+        for candidate in candidates {
             // `join` keeps an absolute path as is.
             let path = self.opts.base_dir.join(&candidate);
             let resolved = access.resolve(&path);
@@ -406,12 +414,36 @@ pub(super) fn encode_base64(data: &[u8]) -> String {
     out
 }
 
-/// Checks that Typst can read an image: it would refuse the whole document. A
-/// document is converted twice, and can repeat an image: each file is checked
-/// once.
-pub(crate) fn check_image(source: &str, path: &Path, access: &Access) -> Result<(), &'static str> {
-    type File = (PathBuf, u64, Option<SystemTime>, Access);
-    type Results = BTreeMap<File, Result<(), &'static str>>;
+/// What an image that can be read is, for the one who names it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Name {
+    Right,
+    /// The extension is the one of another format of photo.
+    Wrong,
+}
+
+/// Checks that Typst can read an image: it would refuse the whole document. Gives its
+/// path for Typst, which is `source` unless the extension is wrong. A document is
+/// converted twice, and can repeat an image: each file is checked once.
+pub(crate) fn check_image(
+    source: &str,
+    path: &Path,
+    access: &Access,
+) -> Result<String, &'static str> {
+    let name = known_image(source, path, access)?;
+    Ok(match name {
+        Name::Right => source.to_string(),
+        Name::Wrong => disk::photo_path(path),
+    })
+}
+
+fn extension(source: &str) -> &str {
+    source.rsplit_once('.').map_or("", |(_, ext)| ext)
+}
+
+fn known_image(source: &str, path: &Path, access: &Access) -> Result<Name, &'static str> {
+    type File = (PathBuf, String, u64, Option<SystemTime>, Access);
+    type Results = BTreeMap<File, Result<Name, &'static str>>;
     /// Results, and when they were found: a file that an SVG shows can change
     /// between two conversions.
     static CHECKED: Mutex<(usize, Results)> = Mutex::new((0, BTreeMap::new()));
@@ -419,6 +451,8 @@ pub(crate) fn check_image(source: &str, path: &Path, access: &Access) -> Result<
     let info = path.metadata().ok();
     let file = (
         path.to_path_buf(),
+        // A link can have another one than its file.
+        extension(source).to_string(),
         info.as_ref().map_or(0, |i| i.len()),
         info.and_then(|i| i.modified().ok()),
         // An SVG can use files that another document cannot read.
@@ -442,36 +476,83 @@ pub(crate) fn check_image(source: &str, path: &Path, access: &Access) -> Result<
 
 /// Loads an image as Typst does. Typst remembers it: the compilation does not
 /// decode it again.
-pub(super) fn load_image(source: &str, path: &Path, access: &Access) -> Result<(), &'static str> {
+fn load_image(source: &str, path: &Path, access: &Access) -> Result<Name, &'static str> {
     let data = Bytes::new(disk::read(path).map_err(|_| UNREADABLE)?);
+    let found = ImageFormat::detect(&data);
     // As in Typst, the extension comes first.
-    let format = match source.rsplit_once('.').map_or("", |(_, ext)| ext) {
+    let named = match extension(source) {
         "png" => ExchangeFormat::Png.into(),
         "jpg" | "jpeg" => ExchangeFormat::Jpg.into(),
         "gif" => ExchangeFormat::Gif.into(),
         "webp" => ExchangeFormat::Webp.into(),
         "svg" | "svgz" => VectorFormat::Svg.into(),
         "pdf" => VectorFormat::Pdf.into(),
-        _ => ImageFormat::detect(&data).ok_or(UNSUPPORTED)?,
+        _ => found.ok_or(UNSUPPORTED)?,
     };
+    // Programs and websites often save a photo under the name of another format. An SVG
+    // or a PDF does more than a photo: it is never one under the name of a photo.
+    let (format, name) = match (named, found) {
+        (ImageFormat::Raster(_), Some(found @ ImageFormat::Raster(_))) if named != found => {
+            (found, Name::Wrong)
+        }
+        _ => (named, Name::Right),
+    };
+    let result = load_as(format, &data, source, path, access);
+    match (result, found) {
+        (Err(UNREADABLE), Some(found)) if found != format => Err(wrong_name(found)),
+        (result, _) => result.map(|()| name),
+    }
+}
+
+/// What is wrong with an image that is not what its name says.
+fn wrong_name(found: ImageFormat) -> &'static str {
+    match found {
+        ImageFormat::Vector(VectorFormat::Svg) => {
+            "this file is an SVG image, rename it to end with .svg"
+        }
+        ImageFormat::Vector(VectorFormat::Pdf) => "this file is a PDF, rename it to end with .pdf",
+        ImageFormat::Raster(RasterFormat::Exchange(ExchangeFormat::Png)) => {
+            "this file is a PNG image, rename it to end with .png"
+        }
+        ImageFormat::Raster(RasterFormat::Exchange(ExchangeFormat::Jpg)) => {
+            "this file is a JPEG image, rename it to end with .jpg"
+        }
+        ImageFormat::Raster(RasterFormat::Exchange(ExchangeFormat::Gif)) => {
+            "this file is a GIF image, rename it to end with .gif"
+        }
+        ImageFormat::Raster(RasterFormat::Exchange(ExchangeFormat::Webp)) => {
+            "this file is a WebP image, rename it to end with .webp"
+        }
+        ImageFormat::Raster(_) => UNREADABLE,
+    }
+}
+
+fn load_as(
+    format: ImageFormat,
+    data: &Bytes,
+    source: &str,
+    path: &Path,
+    access: &Access,
+) -> Result<(), &'static str> {
     let typst_source = || format!("\"{}\"", escape_string(source));
     if matches!(format, ImageFormat::Raster(_)) {
-        check::photo(&data).map_err(check::Problem::message)?;
+        check::photo(data).map_err(check::Problem::message)?;
     }
     let readable = match format {
-        ImageFormat::Raster(RasterFormat::Exchange(format)) => RasterImage::plain(data, format)
-            .is_ok_and(|image| {
+        ImageFormat::Raster(RasterFormat::Exchange(format)) => {
+            RasterImage::plain(data.clone(), format).is_ok_and(|image| {
                 format != ExchangeFormat::Jpg || image.width().max(image.height()) <= MAX_JPEG
-            }),
+            })
+        }
         ImageFormat::Raster(_) => false,
         // A PDF can only be read by a compilation.
         ImageFormat::Vector(VectorFormat::Pdf) => {
-            check::vector(VectorFormat::Pdf, &data).map_err(check::Problem::message)?;
+            check::vector(VectorFormat::Pdf, data).map_err(check::Problem::message)?;
             let image = format!("#image({})", typst_source());
             compile::compile_doc(&image, access, &Template::default()).is_ok()
         }
         ImageFormat::Vector(VectorFormat::Svg) => {
-            return check_svg(&data, typst_source, path.parent(), access);
+            return check_svg(data, typst_source, path.parent(), access);
         }
     };
     readable.then_some(()).ok_or(UNREADABLE)

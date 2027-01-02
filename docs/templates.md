@@ -150,8 +150,11 @@ header, footer, watermark, page background, cover and last page.
 - **Formulas** are written on one line: `a/b` for a fraction.
 - **Footnotes** of the cover and last page come after the text of their page.
 
-What cannot be taken over, such as a surface chart or a waterfall, is named in a
-note: put an image of it in the model. Older `.doc` files must be saved as `.docx`
+What cannot be taken over is named in a note. For a surface chart or a waterfall, put
+an image of it in the model. The borders of the pages, their columns, small capitals,
+page numbers such as `i, ii, iii` or that do not start at 1, and fields that show the
+current chapter are left out too. So is an image that the model only links to: insert it
+in the model. Older `.doc` files must be saved as `.docx`
 first. Compare the first PDF with your model.
 
 ## Cover and last page
