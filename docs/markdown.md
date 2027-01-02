@@ -74,6 +74,10 @@ pixels wide and twice as wide as tall move to landscape. To choose a size:
 `<img src="screenshot.png" width="300">` (or `width="50%"`, or `height`). Nothing moves to
 landscape inside a list or a quote.
 
+The formats are PNG, JPEG, GIF, WebP, SVG and PDF. A photo is shown even if its
+extension is the one of another photo format, but the name of an SVG or a PDF must end
+with `.svg` (`.svgz` when compressed) or `.pdf`.
+
 The images must be in the folder of the document or below, or in an allowed folder:
 see [Files that a document can read](settings.md#files-that-a-document-can-read).
 

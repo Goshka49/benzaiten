@@ -97,7 +97,7 @@ them.
 | --- | --- | --- |
 | Table of contents | As in the document, yes, no | [Settings](settings.md#title-and-metadata) |
 | Language | Detected, or one of the list | [Language](settings.md#language) |
-| PDF standard | As in the document, PDF/A-2b, PDF/UA-1, or both | [PDF standards](pdf-standards.md) |
+| PDF standard | As in the document, PDF/A-2b, PDF/UA-1, or PDF/A-2a with PDF/UA-1 | [PDF standards](pdf-standards.md) |
 | Download web images | Off, on | [Remote images](remote-images.md) |
 | Other allowed folders | "Add a folder…" | [Files that a document can read](settings.md#files-that-a-document-can-read) |
 

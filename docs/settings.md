@@ -39,7 +39,7 @@ revisions:                 # reference and page count are filled in
 ```
 
 Other keys have their own guide: `math` ([formulas](math.md#settings)), `mermaid`
-([diagrams](diagrams.md#look)), `figures` ([figures and tables](references.md#settings))
+([diagrams](diagrams.md#look)), `figures` ([figures and tables](references.md#settings)),
 `merge` ([several files](merge.md#settings-and-titles)), `lists` ([lists](lists.md)),
 `bibliography` and `citation-style` ([citations](bibliography.md)), `pdf-standard`
 ([PDF standards](pdf-standards.md)) and `attachments` ([attached

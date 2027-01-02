@@ -72,7 +72,10 @@ The engine is a library. The command line and the desktop application both use i
 - `src/watch.rs`: files that a document depends on, and their changes.
 - `src/document.rs`: settings, template and Markdown in one Typst source.
 - `src/settings.rs`: checks of the settings, and their list for the forms of an interface.
-- `src/access.rs`: files that a document can read.
+- `src/choices.rs`: predefined choices of a template.
+- `src/access.rs`: files that a document can read. `src/fix.rs`: option that would accept a
+  refused file or image, for the messages.
+- `src/disk.rs`: paths of the files of the disk, as Typst sees them.
 - `src/meta.rs`: YAML metadata.
 - `src/storage.rs`: storage folder of each OS.
 - `src/template.rs`: template lookup and reading. `src/template/draft.rs`: working copy of
